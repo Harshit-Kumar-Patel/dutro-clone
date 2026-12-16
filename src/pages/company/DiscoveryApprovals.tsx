@@ -13,6 +13,7 @@ import { relTime, uid } from '../../lib/util';
 import { detectEvidenceType, downloadStored, parseFileValue } from '../../lib/files';
 import { submitLabel, withApproval } from '../../approvals/run';
 import { PendingBadge } from '../../approvals/PendingBadge';
+import { FileActions } from '../../approvals/SubmissionDetails';
 import { usePendingAdds } from '../../approvals/hooks';
 
 const setList = <K extends 'findings' | 'aiMappings' | 'evidenceItems' | 'dfds'>(k: K, fn: (rows: ReturnType<typeof useApp.getState>['records'][K]) => ReturnType<typeof useApp.getState>['records'][K]) =>
@@ -138,7 +139,7 @@ export function EvidencePanel({ deptId, linkTo }: { deptId: string; linkTo: stri
       {pending.map(({ req, item }) => (
         <div key={req.id} className="flex items-center justify-between gap-2 border-b border-hair px-4 py-2.5 text-xs opacity-70">
           <span className="flex items-center gap-2 text-head">
-            <FileText size={13} className="text-muted" /> {item.name}
+            <FileText size={13} className="text-muted" /> {item.name} <FileActions file={item.file} compact />
           </span>
           <PendingBadge target={req.target} />
         </div>
@@ -402,7 +403,7 @@ export function QuestionEvidence({ linkTo }: { linkTo: string }) {
       ))}
       {pending.map(({ req, item }) => (
         <span key={req.id} className="inline-flex items-center gap-1.5 rounded-sm border border-dashed border-hair px-2 py-1 text-[11px] text-head opacity-80">
-          <FileText size={12} className="text-muted" /> {item.name} <PendingBadge target={req.target} />
+          <FileText size={12} className="text-muted" /> {item.name} <FileActions file={item.file} compact /> <PendingBadge target={req.target} />
         </span>
       ))}
     </div>

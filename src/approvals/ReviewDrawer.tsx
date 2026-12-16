@@ -7,6 +7,7 @@ import { userById } from '../mock/users';
 import { fmtDate, relTime } from '../lib/util';
 import { toast } from '../toast/toast';
 import { actorLabel, approverName } from './run';
+import { SubmissionDetails } from './SubmissionDetails';
 import { canComment, canDecide, commentsOf, currentApprover, useApprovals, useReviewUi, type ApprovalRequest, type ApprovalStatus } from './store';
 
 const statusTone: Record<ApprovalStatus, 'amber' | 'green' | 'red' | 'grey'> = { Pending: 'amber', Approved: 'green', Rejected: 'red', Withdrawn: 'grey' };
@@ -150,7 +151,7 @@ export function ReviewDrawer() {
         <dd className="text-head">{fmtDate(r.createdAt)}</dd>
       </dl>
 
-      <div className="mt-5 mb-2 text-[11px] font-semibold tracking-wider text-muted uppercase">Submitted for review</div>
+      <div className="mt-5 mb-2 text-[11px] font-semibold tracking-wider text-muted uppercase">Summary</div>
       {r.changes.length ? (
         <table className="w-full text-xs">
           <tbody>
@@ -168,6 +169,7 @@ export function ReviewDrawer() {
       ) : (
         <p className="text-xs text-muted">No field changes; the record is submitted as it is.</p>
       )}
+      <SubmissionDetails r={r} />
 
       <div className="mt-5 mb-2 text-[11px] font-semibold tracking-wider text-muted uppercase">History</div>
       <ol className="space-y-2.5 border-l border-hair pl-4">

@@ -19,6 +19,7 @@ import { detectEvidenceType, downloadStored, downloadZip, exportPdf, parseFileVa
 import { useApp, useCurrentUser } from '../../store/app';
 import { withApproval, diff, submitLabel } from '../../approvals/run';
 import { PendingBadge } from '../../approvals/PendingBadge';
+import { FileActions } from '../../approvals/SubmissionDetails';
 import { useActionLabel, usePendingAdds } from '../../approvals/hooks';
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -867,7 +868,9 @@ export function EvidencePage() {
                   <td>{item.uploadedBy}</td>
                   <td className="text-muted">{fmtDate(item.updatedAt)}</td>
                   <td className="text-warn">Awaiting approval</td>
-                  <td />
+                  <td className="text-right">
+                    <FileActions file={item.file} compact />
+                  </td>
                 </tr>
               ))}
             {visibleItems.map((e) => (
