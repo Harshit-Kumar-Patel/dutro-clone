@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { CheckCircle2, ChevronDown, ChevronRight, Inbox, MessageSquare, Send, SlidersHorizontal, X } from 'lucide-react';
 import { Avatar, Button, FilterSelect, KpiStrip, PageBody, SearchInput, Select, Tabs } from '../../components/ui';
@@ -8,6 +8,8 @@ import { useAuth } from '../../auth/useAuth';
 import { ROLE_LABELS } from '../../auth/permissions';
 import { canDecide, commentsOf, currentApprover, useApprovals, useReviewUi, type ApprovalRequest } from '../../approvals/store';
 import { StatusPill, submitterName } from '../../approvals/ReviewDrawer';
+import { usePolicy } from '../../approvals/policy';
+import { useStudio } from '../../approvals/studio';
 import { scopeOf, type RequestScope } from '../../approvals/scope';
 import { useApp, useCurrentUser } from '../../store/app';
 import { COMPANIES } from '../../mock/companies';
@@ -24,12 +26,16 @@ const uniq = (xs: (string | undefined)[]) => Array.from(new Set(xs.filter(Boolea
 /** One compact line per request; opens the review panel. */
 function RequestLine({ row, showCompany }: { row: Row; showCompany: boolean }) {
   const open = useReviewUi((s) => s.open);
+  const nav = useNavigate();
+  const passes = usePolicy((s) => s.passes);
   const { r, s, company } = row;
   const n = commentsOf(r).length;
   const where = [showCompany ? company : null, s.department, s.process].filter(Boolean).join(' › ');
   const dot = r.status === 'Approved' ? 'bg-ok' : r.status === 'Rejected' ? 'bg-danger' : r.status === 'Withdrawn' ? 'bg-muted' : r.level === 2 ? 'bg-orange-500' : 'bg-warn';
+  const hasPass = r.status === 'Approved' && r.action.kind === 'pass.grant' && passes.some((p) => p.requestId === r.id && !p.usedAt);
   return (
     <button
+      data-action="approvals.request.open"
       onClick={() => open(r.id)}
       className="grid w-full grid-cols-[10px_minmax(0,1fr)_auto] items-center gap-3 border-b border-hair px-4 py-2 text-left text-xs last:border-0 hover:bg-soft/60 md:grid-cols-[10px_minmax(0,1.6fr)_minmax(0,1fr)_160px_150px_70px]"
     >
@@ -48,7 +54,22 @@ function RequestLine({ row, showCompany }: { row: Row; showCompany: boolean }) {
         <Avatar name={submitterName(r)} size={22} />
         <span className="truncate text-[11px] text-head">{submitterName(r)}</span>
       </span>
-      <span className="hidden md:block">
+      <span className="hidden items-center gap-1.5 md:flex">
+        {hasPass && (
+          <span
+            role="button"
+            tabIndex={0}
+            onClick={(e) => {
+              if (!r.routePath) return;
+              e.stopPropagation();
+              if (r.actionId) useStudio.getState().setPulse(r.actionId);
+              nav(r.routePath);
+            }}
+            className="rounded-sm bg-ok/15 px-1.5 py-0.5 text-[10px] font-semibold text-ok hover:bg-ok/25"
+          >
+            Run now
+          </span>
+        )}
         <StatusPill r={r} />
       </span>
       <span className="flex items-center justify-end gap-2 text-[11px] whitespace-nowrap text-muted">
@@ -84,7 +105,7 @@ function RequestList({ rows, group, empty, showCompany }: { rows: Row[]; group: 
       {groups.map(([g, list]) => (
         <div key={g || 'all'}>
           {g && (
-            <button onClick={() => setClosed({ ...closed, [g]: !closed[g] })} className="flex w-full items-center gap-1.5 border-b border-hair bg-soft/30 px-4 py-1.5 text-left text-[11px] font-semibold text-head">
+            <button data-action="approvals.group.toggle" onClick={() => setClosed({ ...closed, [g]: !closed[g] })} className="flex w-full items-center gap-1.5 border-b border-hair bg-soft/30 px-4 py-1.5 text-left text-[11px] font-semibold text-head">
               {closed[g] ? <ChevronRight size={13} /> : <ChevronDown size={13} />} {g} <span className="font-normal text-muted">({list.length})</span>
             </button>
           )}
@@ -93,7 +114,7 @@ function RequestList({ rows, group, empty, showCompany }: { rows: Row[]; group: 
       ))}
       {rows.length > limit && (
         <div className="border-t border-hair px-4 py-2 text-center">
-          <Button size="sm" variant="ghost" onClick={() => setLimit(limit + 50)}>
+          <Button size="sm" variant="ghost" data-action="approvals.group.showMore" onClick={() => setLimit(limit + 50)}>
             Show more ({rows.length - limit} left)
           </Button>
         </div>
@@ -185,6 +206,7 @@ export function ApprovalsPage() {
       />
       <Tabs
         className="mt-6"
+        actionId="approvals.tab"
         value={tab}
         onChange={(k) => set({ tab: k })}
         tabs={[
@@ -196,7 +218,7 @@ export function ApprovalsPage() {
 
       <div className="mt-4 space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          <SearchInput placeholder="Search requests..." value={p('q')} onChange={(e) => set({ q: e.target.value })} className="w-60" />
+          <SearchInput data-action="approvals.search" placeholder="Search requests..." value={p('q')} onChange={(e) => set({ q: e.target.value })} className="w-60" />
           <Select value={co} onChange={(e) => set({ co: e.target.value === companyId ? '' : e.target.value })} className="w-44">
             {companies.length > 1 && <option value="all">All companies</option>}
             {companies.map((c) => (
@@ -205,21 +227,21 @@ export function ApprovalsPage() {
               </option>
             ))}
           </Select>
-          <FilterSelect label="All departments" options={opt.department} value={p('dept')} onChange={(v) => set({ dept: v, proc: '' })} />
-          <FilterSelect label="All legal entities" options={opt.entity} value={p('entity')} onChange={(v) => set({ entity: v })} />
-          <FilterSelect label="All business processes" options={opt.process} value={p('proc')} onChange={(v) => set({ proc: v })} />
-          <Button variant="outline" onClick={() => setMore(!more)} className={clsx(moreActive > 0 && 'border-primary! text-primary!')}>
+          <FilterSelect data-action="approvals.filterDepartment" label="All departments" options={opt.department} value={p('dept')} onChange={(v) => set({ dept: v, proc: '' })} />
+          <FilterSelect data-action="approvals.filterEntity" label="All legal entities" options={opt.entity} value={p('entity')} onChange={(v) => set({ entity: v })} />
+          <FilterSelect data-action="approvals.filterProcess" label="All business processes" options={opt.process} value={p('proc')} onChange={(v) => set({ proc: v })} />
+          <Button variant="outline" data-action="approvals.toggleMoreFilters" onClick={() => setMore(!more)} className={clsx(moreActive > 0 && 'border-primary! text-primary!')}>
             <SlidersHorizontal size={13} /> More filters{moreActive ? ` (${moreActive})` : ''}
           </Button>
         </div>
         {more && (
           <div className="flex flex-wrap items-center gap-2 rounded-md border border-hair bg-soft/40 p-2">
-            <FilterSelect label="All areas" options={opt.module} value={p('module')} onChange={(v) => set({ module: v, task: '' })} />
-            <FilterSelect label="All approval tasks" options={opt.task} value={p('task')} onChange={(v) => set({ task: v })} className="max-w-[260px]" />
-            <FilterSelect label="Anyone" options={opt.by} value={p('by')} onChange={(v) => set({ by: v })} />
-            {tab !== 'awaiting' && <FilterSelect label="Waiting on anyone" options={opt.wait} value={p('wait')} onChange={(v) => set({ wait: v })} />}
-            {tab !== 'awaiting' && <FilterSelect label="Any status" options={['Pending', 'Approved', 'Rejected', 'Withdrawn']} value={p('status')} onChange={(v) => set({ status: v })} />}
-            <FilterSelect label="Any time" options={Object.keys(WHEN)} value={p('when')} onChange={(v) => set({ when: v })} />
+            <FilterSelect data-action="approvals.filterArea" label="All areas" options={opt.module} value={p('module')} onChange={(v) => set({ module: v, task: '' })} />
+            <FilterSelect data-action="approvals.filterTask" label="All approval tasks" options={opt.task} value={p('task')} onChange={(v) => set({ task: v })} className="max-w-[260px]" />
+            <FilterSelect data-action="approvals.filterRequester" label="Anyone" options={opt.by} value={p('by')} onChange={(v) => set({ by: v })} />
+            {tab !== 'awaiting' && <FilterSelect data-action="approvals.filterWaitingOn" label="Waiting on anyone" options={opt.wait} value={p('wait')} onChange={(v) => set({ wait: v })} />}
+            {tab !== 'awaiting' && <FilterSelect data-action="approvals.filterStatus" label="Any status" options={['Pending', 'Approved', 'Rejected', 'Withdrawn']} value={p('status')} onChange={(v) => set({ status: v })} />}
+            <FilterSelect data-action="approvals.filterWhen" label="Any time" options={Object.keys(WHEN)} value={p('when')} onChange={(v) => set({ when: v })} />
           </div>
         )}
         <div className="flex min-h-9 flex-wrap items-center gap-1.5 text-xs">
@@ -229,13 +251,13 @@ export function ApprovalsPage() {
           {active.map((k) => (
             <span key={k} className="inline-flex items-center gap-1 rounded-full border border-hair bg-card py-0.5 pr-1 pl-2 text-[11px] text-head">
               <span className="text-muted">{FILTER_LABELS[k]}:</span> {p(k)}
-              <button aria-label={`Clear ${FILTER_LABELS[k]}`} onClick={() => set({ [k]: '' })} className="rounded-full p-0.5 text-muted hover:bg-soft hover:text-head">
+              <button aria-label={`Clear ${FILTER_LABELS[k]}`} data-action="approvals.clearFilter" onClick={() => set({ [k]: '' })} className="rounded-full p-0.5 text-muted hover:bg-soft hover:text-head">
                 <X size={11} />
               </button>
             </span>
           ))}
           {(active.length > 0 || p('q')) && (
-            <button onClick={clear} className="text-[11px] text-primary hover:underline">
+            <button data-action="approvals.clearFilters" onClick={clear} className="text-[11px] text-primary hover:underline">
               Clear all
             </button>
           )}

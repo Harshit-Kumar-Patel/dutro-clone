@@ -7,9 +7,10 @@ import { useApp } from '../../store/app';
 import { useAuth } from '../../auth/useAuth';
 import { useCurrentUser } from '../../store/app';
 import { deptById } from '../../mock/companies';
-import type { AiMapping, BusinessProcess, EvidenceItem, Finding } from '../../mock/records';
+import { isLinked, type AiMapping, type BusinessProcess, type EvidenceItem, type Finding } from '../../mock/records';
 import { toast } from '../../toast/toast';
 import { relTime, uid } from '../../lib/util';
+import { fingerprint } from '../../lib/fingerprint';
 import { detectEvidenceType, downloadStored, parseFileValue } from '../../lib/files';
 import { submitLabel, withApproval } from '../../approvals/run';
 import { PendingBadge } from '../../approvals/PendingBadge';
@@ -32,6 +33,7 @@ const FINDING_TASK = 'accept-add-remove-or-reopen-gap-findings';
 function changeFinding(f: Finding, to: Finding['status'], verb: string) {
   withApproval(
     {
+      actionId: 'dept.bp.gapAnalysis.decideFinding',
       taskId: FINDING_TASK, target: `finding:${f.id}`, title: `${verb} gap finding "${f.title}"`,
       changes: [{ label: 'Finding status', from: f.status, to }], action: { kind: 'list.update', list: 'findings', id: f.id, patch: { status: to } },
     },
@@ -54,7 +56,7 @@ export function GapFindings({ deptId }: { deptId: string }) {
     <Card className="mt-6">
       <div className="flex items-center justify-between border-b border-hair px-4 py-3">
         <span className="text-[13px] font-semibold text-head">Gap findings ({rows.filter((f) => f.status === 'Accepted').length} accepted)</span>
-        <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
+        <Button size="sm" variant="outline" data-action="dept.bp.gapAnalysis.decideFinding" onClick={() => setAdding(true)}>
           <Plus size={12} /> Add finding
         </Button>
       </div>
@@ -72,17 +74,17 @@ export function GapFindings({ deptId }: { deptId: string }) {
           </span>
           <span className="flex gap-1.5">
             {f.status === 'Suggested' && (
-              <Button size="sm" variant="outline" onClick={() => changeFinding(f, 'Accepted', 'Accept')}>
+              <Button size="sm" variant="outline" data-action="dept.bp.gapAnalysis.decideFinding" onClick={() => changeFinding(f, 'Accepted', 'Accept')}>
                 <Check size={12} /> Accept{suffix}
               </Button>
             )}
             {f.status !== 'Removed' && (
-              <Button size="sm" variant="outline" onClick={() => changeFinding(f, 'Removed', 'Remove')}>
+              <Button size="sm" variant="outline" data-action="dept.bp.gapAnalysis.decideFinding" onClick={() => changeFinding(f, 'Removed', 'Remove')}>
                 <X size={12} /> Remove{suffix}
               </Button>
             )}
             {f.status === 'Removed' && (
-              <Button size="sm" variant="outline" onClick={() => changeFinding(f, 'Suggested', 'Reopen')}>
+              <Button size="sm" variant="outline" data-action="dept.bp.gapAnalysis.decideFinding" onClick={() => changeFinding(f, 'Suggested', 'Reopen')}>
                 <RotateCcw size={12} /> Reopen{suffix}
               </Button>
             )}
@@ -94,6 +96,7 @@ export function GapFindings({ deptId }: { deptId: string }) {
         open={adding}
         title="Add gap finding"
         submitLabel={submitLabel(role, FINDING_TASK, 'Add')}
+        actionId="dept.bp.gapAnalysis.decideFinding"
         fields={[{ key: 'title', label: 'Finding', required: true, textarea: true }]}
         onClose={() => setAdding(false)}
         onSubmit={(v) => {
@@ -126,13 +129,13 @@ export function EvidencePanel({ deptId, linkTo }: { deptId: string; linkTo: stri
   const role = useAuth((s) => s.role);
   const unlinkSuffix = useSuffix(UNLINK_TASK);
   const [open, setOpen] = useState(false);
-  const linked = items.filter((e) => e.linkedTo === linkTo);
+  const linked = items.filter((e) => isLinked(e, linkTo));
   const unlinked = items.filter((e) => !e.linkedTo);
   return (
     <Card className="mt-6">
       <div className="flex items-center justify-between border-b border-hair px-4 py-3">
         <span className="text-[13px] font-semibold text-head">Evidence ({linked.length})</span>
-        <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+        <Button size="sm" variant="outline" data-action="dept.discovery.evidence.uploadOrLink" onClick={() => setOpen(true)}>
           <Link2 size={12} /> Upload or link
         </Button>
       </div>
@@ -147,7 +150,7 @@ export function EvidencePanel({ deptId, linkTo }: { deptId: string; linkTo: stri
       {linked.map((e) => (
         <div key={e.id} className="flex items-center justify-between gap-2 border-b border-hair px-4 py-2.5 text-xs last:border-0">
           <span className="flex flex-wrap items-center gap-2 text-head">
-            <button className="inline-flex items-center gap-2 hover:text-primary" title={e.kind === 'Link' ? 'Open link' : 'Download'} onClick={() => (e.kind === 'Link' ? window.open(e.description, '_blank', 'noopener') : void downloadStored(e.file ?? { name: e.name }, [`Linked to: ${e.linkedTo}`]))}>
+            <button data-action="dept.discovery.evidence.openFile" className="inline-flex items-center gap-2 hover:text-primary" title={e.kind === 'Link' ? 'Open link' : 'Download'} onClick={() => (e.kind === 'Link' ? window.open(e.description, '_blank', 'noopener') : void downloadStored(e.file ?? { name: e.name }, [`Linked to: ${e.linkedTo}`]))}>
               <FileText size={13} className="text-muted" /> {e.name}
             </button>
             <span className={e.status === 'Changes requested' ? 'text-[11px] text-danger' : e.status === 'Verified' ? 'text-[11px] text-ok' : 'text-[11px] text-muted'} title={e.review?.comment}>
@@ -159,9 +162,11 @@ export function EvidencePanel({ deptId, linkTo }: { deptId: string; linkTo: stri
           <Button
             size="sm"
             variant="outline"
+            data-action="dept.bp.evidence.unlink"
             onClick={() =>
               withApproval(
                 {
+                  actionId: 'dept.bp.evidence.unlink',
                   taskId: UNLINK_TASK, target: `evidence-link:${e.id}`, title: `Unlink "${e.name}" from ${linkTo}`,
                   changes: [{ label: 'Linked to', from: linkTo, to: 'Not linked' }], action: { kind: 'list.update', list: 'evidenceItems', id: e.id, patch: { linkedTo: '' } },
                 },
@@ -182,6 +187,7 @@ export function EvidencePanel({ deptId, linkTo }: { deptId: string; linkTo: stri
         open={open}
         title={`Upload or link evidence · ${linkTo}`}
         submitLabel={submitLabel(role, UPLOAD_TASK, 'Save')}
+        actionId="dept.discovery.evidence.uploadOrLink"
         fields={[
           { key: 'existing', label: 'Link existing evidence from the Evidence Bank', options: ['', ...unlinked.map((e) => e.name)] },
           { key: 'kind', label: 'Or add new', options: ['Upload File', 'Paste Link'], showIf: (v) => !v.existing },
@@ -202,6 +208,7 @@ export function EvidencePanel({ deptId, linkTo }: { deptId: string; linkTo: stri
           if (existing) {
             withApproval(
               {
+                actionId: 'dept.discovery.evidence.uploadOrLink',
                 taskId: UPLOAD_TASK, target: `evidence-link:${existing.id}`, title: `Link "${existing.name}" to ${linkTo}`,
                 changes: [{ label: 'Linked to', from: 'Not linked', to: linkTo }], action: { kind: 'list.update', list: 'evidenceItems', id: existing.id, patch: { linkedTo: linkTo } },
               },
@@ -224,6 +231,7 @@ export function EvidencePanel({ deptId, linkTo }: { deptId: string; linkTo: stri
           };
           withApproval(
             {
+              actionId: 'dept.discovery.evidence.uploadOrLink',
               taskId: UPLOAD_TASK, target: `evidence:${item.id}`, title: `Evidence "${item.name}" for ${linkTo}`,
               changes: [{ label: 'Name', to: item.name }, { label: 'Linked to', to: linkTo }], action: { kind: 'list.add', list: 'evidenceItems', item: item as unknown as { id: string } },
             },
@@ -251,6 +259,7 @@ export function AiMappedControls({ deptId }: { deptId: string }) {
   const act = (m: AiMapping, to: AiMapping['status']) =>
     withApproval(
       {
+        actionId: to === 'Accepted' ? 'dept.bp.controlMapping.acceptControl' : 'dept.bp.controlMapping.removeControl',
         taskId: AI_TASK, target: `ai-map:${m.id}`, title: `${to === 'Accepted' ? 'Accept' : 'Remove'} AI-mapped control ${m.controlId}`,
         changes: [{ label: `Control ${m.controlId}`, from: m.status, to }], action: { kind: 'list.update', list: 'aiMappings', id: m.id, patch: { status: to } },
       },
@@ -275,11 +284,11 @@ export function AiMappedControls({ deptId }: { deptId: string }) {
           </span>
           <span className="flex gap-1.5">
             {m.status === 'Suggested' && (
-              <Button size="sm" variant="outline" onClick={() => act(m, 'Accepted')}>
+              <Button size="sm" variant="outline" data-action="dept.bp.controlMapping.acceptControl" onClick={() => act(m, 'Accepted')}>
                 <Check size={12} /> Accept{suffix}
               </Button>
             )}
-            <Button size="sm" variant="outline" onClick={() => act(m, 'Removed')}>
+            <Button size="sm" variant="outline" data-action="dept.bp.controlMapping.removeControl" onClick={() => act(m, 'Removed')}>
               <X size={12} /> Remove{suffix}
             </Button>
           </span>
@@ -299,26 +308,35 @@ export function DfdPanel({ deptId }: { deptId: string }) {
   const dept = deptById(deptId)!;
   const status = dfd?.status ?? 'Draft';
   const label = submitLabel(role, DFD_TASK, 'Approve diagram');
+  const processes = useApp((s) => s.processes);
+  const ropas = useApp((s) => s.records.ropa);
+  // What the diagram is built from right now; approving it records this, so later edits mark it stale.
+  const snapshot = Object.fromEntries(processes.filter((p) => p.department === deptId).map((p) => [p.id, fingerprint(ropas.find((r) => r.id === p.id) ?? null)]));
+  const stale = status === 'Approved' && !!dfd?.snapshot && Object.entries(snapshot).some(([id, fp]) => dfd.snapshot![id] !== fp);
   const set = (to: 'Draft' | 'Under Review' | 'Approved') =>
-    setList('dfds', (rows) => (rows.some((d) => d.id === deptId) ? rows.map((d) => (d.id === deptId ? { ...d, status: to, updatedAt: new Date().toISOString() } : d)) : [...rows, { id: deptId, status: to, updatedAt: new Date().toISOString() }]));
+    setList('dfds', (rows) => (rows.some((d) => d.id === deptId) ? rows.map((d) => (d.id === deptId ? { ...d, status: to, snapshot, updatedAt: new Date().toISOString() } : d)) : [...rows, { id: deptId, status: to, snapshot, updatedAt: new Date().toISOString() }]));
   return (
     <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 p-4">
       <div className="text-xs">
         <div className="flex items-center gap-2 text-[13px] font-semibold text-head">
-          {dept.name} data flow diagram <Pill tone={status === 'Approved' ? 'green' : status === 'Draft' ? 'grey' : 'blue'}>{status}</Pill>
+          {dept.name} data flow diagram <Pill tone={stale ? 'amber' : status === 'Approved' ? 'green' : status === 'Draft' ? 'grey' : 'blue'}>{stale ? 'Stale' : status}</Pill>
           <PendingBadge target={`dfd:${deptId}`} />
         </div>
-        <p className="mt-1 text-muted">The diagram is built from the department's business processes. It is shared once the DPO approves it.</p>
+        <p className="mt-1 text-muted">
+          {stale ? 'A business process changed after this diagram was approved. Send it for approval again to update the company lineage.' : "The diagram is built from the department's business processes. It is shared once the DPO approves it."}
+        </p>
       </div>
-      {status !== 'Approved' && (
+      {(status !== 'Approved' || stale) && (
         <Button
           disabled={status === 'Under Review'}
+          data-action="dept.discovery.dfd.submit"
           onClick={() =>
             withApproval(
               {
+                actionId: 'dept.discovery.dfd.submit',
                 taskId: DFD_TASK, target: `dfd:${deptId}`, title: `Data flow diagram · ${dept.name}`,
-                changes: [{ label: 'Diagram status', from: status, to: 'Approved' }],
-                action: { kind: 'list.update', list: 'dfds', id: deptId, patch: { status: 'Approved' } },
+                changes: [{ label: 'Diagram status', from: stale ? 'Stale' : status, to: 'Approved' }, { label: 'Business processes', to: String(Object.keys(snapshot).length) }],
+                action: { kind: 'list.update', list: 'dfds', id: deptId, patch: { status: 'Approved', snapshot, updatedAt: new Date().toISOString() } },
                 revert: { kind: 'list.update', list: 'dfds', id: deptId, patch: { status: 'Draft' } },
               },
               () => {
@@ -359,9 +377,11 @@ export function PiaCard({ record }: { record: BusinessProcess }) {
         </span>
         <Button
           size="sm"
+          data-action="dept.bp.pia.save"
           onClick={() =>
             withApproval(
               {
+                actionId: 'dept.bp.pia.save',
                 taskId: PIA_TASK, target: `pia:${record.id}`, title: `PIA for ${record.name}`,
                 changes: PIA_FIELDS.filter((f) => values[f.key] !== saved[f.key]).map((f) => ({ label: f.label, from: saved[f.key] || '—', to: values[f.key] || '—' })),
                 action: { kind: 'process.update', id: record.id, patch: { pia: values } },
@@ -393,7 +413,7 @@ export function PiaCard({ record }: { record: BusinessProcess }) {
 
 /** Evidence collected against one questionnaire answer; shown under the answer. */
 export function QuestionEvidence({ linkTo }: { linkTo: string }) {
-  const items = useApp((s) => s.records.evidenceItems).filter((e) => e.linkedTo === linkTo);
+  const items = useApp((s) => s.records.evidenceItems).filter((e) => isLinked(e, linkTo));
   const pending = usePendingAdds<EvidenceItem>('evidenceItems').filter((p) => p.item.linkedTo === linkTo);
   if (!items.length && !pending.length) return null;
   return (
@@ -414,6 +434,7 @@ const CHIP_STYLE: Record<EvidenceItem['status'], { box: string; text: string; la
   Verified: { box: 'border-green-300 bg-green-50 dark:border-green-800 dark:bg-green-950/40', text: 'text-green-700 dark:text-green-400', label: 'Accepted', Icon: CheckCircle2 },
   'Changes requested': { box: 'border-red-300 bg-red-50 dark:border-red-800 dark:bg-red-950/40', text: 'text-red-700 dark:text-red-400', label: 'Rejected', Icon: XCircle },
   'Pending verification': { box: 'border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40', text: 'text-amber-700 dark:text-amber-400', label: 'Pending verification', Icon: Clock },
+  'In review': { box: 'border-blue-300 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/40', text: 'text-blue-700 dark:text-blue-400', label: 'In review', Icon: Clock },
   Unverified: { box: 'border-hair bg-card', text: 'text-muted', label: 'Not verified', Icon: Clock },
 };
 
@@ -427,6 +448,7 @@ function EvidenceChip({ e }: { e: EvidenceItem }) {
     <div className={clsx('inline-flex max-w-full flex-col rounded-sm border px-2.5 py-1.5 text-[11px]', st.box)}>
       <div className="flex items-center gap-2">
         <button
+          data-action="dept.discovery.evidence.openFile"
           title={e.kind === 'Link' ? 'Open link' : 'Download'}
           onClick={() => (e.kind === 'Link' ? window.open(e.description, '_blank', 'noopener') : void downloadStored(e.file ?? { name: e.name }, [`Linked to: ${e.linkedTo}`]))}
           className="inline-flex items-center gap-1.5 font-medium text-head hover:underline"
@@ -434,6 +456,7 @@ function EvidenceChip({ e }: { e: EvidenceItem }) {
           {e.kind === 'Link' ? <Link2 size={12} className="text-muted" /> : <FileText size={12} className="text-muted" />} {e.name}
         </button>
         <button
+          data-action="dept.discovery.evidence.openReview"
           disabled={!lastReq}
           onClick={() => lastReq && openReview(lastReq.id)}
           title={lastReq ? 'Open the approval decision' : undefined}
@@ -454,48 +477,149 @@ function EvidenceChip({ e }: { e: EvidenceItem }) {
   );
 }
 
-/** "Collect Evidence" for a question: upload or paste a link, under the evidence approval rule. */
+/** "Collect Evidence" panel: what is linked to this record, plus Upload New (file or link) or Choose Existing from the Evidence Bank. */
 export function CollectEvidenceModal({ open, deptId, linkTo, question, onClose }: { open: boolean; deptId: string; linkTo: string; question: string; onClose: () => void }) {
   const user = useCurrentUser();
   const role = useAuth((s) => s.role);
+  const all = useApp((s) => s.records.evidenceItems);
+  const linked = all.filter((e) => isLinked(e, linkTo));
+  const pending = usePendingAdds<EvidenceItem>('evidenceItems').filter((p) => p.item.linkedTo === linkTo);
+  const [mode, setMode] = useState<'list' | 'new' | 'existing'>('list');
+  const [kind, setKind] = useState<'Upload File' | 'Paste Link'>('Upload File');
+  const [q, setQ] = useState('');
+  const close = () => { setMode('list'); setQ(''); onClose(); };
+  const choices = all.filter((e) => !isLinked(e, linkTo) && `${e.name} ${e.uploadedBy}`.toLowerCase().includes(q.toLowerCase()));
+
+  const link = (e: EvidenceItem) => {
+    const alsoLinked = [...(e.alsoLinked ?? []), linkTo];
+    withApproval(
+      { taskId: UPLOAD_TASK, target: `evidence-link:${e.id}:${linkTo}`, title: `Link evidence "${e.name}" to ${linkTo}`, changes: [{ label: 'Evidence', to: e.name }, { label: 'Linked to', to: linkTo }], action: { kind: 'list.update', list: 'evidenceItems', id: e.id, patch: { alsoLinked } } },
+      () => {
+        setList('evidenceItems', (rows) => rows.map((x) => (x.id === e.id ? { ...x, alsoLinked } : x)));
+        toast.success('Evidence linked', e.name);
+      },
+      'link evidence',
+    );
+    setMode('list');
+  };
+  const unlink = (e: EvidenceItem) => {
+    const patch: Partial<EvidenceItem> = e.linkedTo === linkTo ? { linkedTo: '' } : { alsoLinked: (e.alsoLinked ?? []).filter((x) => x !== linkTo) };
+    withApproval(
+      { taskId: 'unlink-evidence-from-a-record', target: `evidence-link:${e.id}:${linkTo}`, title: `Unlink evidence "${e.name}" from ${linkTo}`, changes: [{ label: 'Evidence', from: linkTo, to: 'Unlinked' }], action: { kind: 'list.update', list: 'evidenceItems', id: e.id, patch: patch as Record<string, unknown> } },
+      () => {
+        setList('evidenceItems', (rows) => rows.map((x) => (x.id === e.id ? { ...x, ...patch } : x)));
+        toast.success('Evidence unlinked', e.name);
+      },
+      'unlink evidence',
+    );
+  };
+
   return (
-    <FormModal
-      open={open}
-      title="Add Evidence"
-      submitLabel={submitLabel(role, UPLOAD_TASK, 'Upload')}
-      description={question.length > 90 ? `${question.slice(0, 90)}…` : question}
-      initial={{ kind: 'Upload File', name: '', source: '', link: '' }}
-      fields={[
-        { key: 'kind', label: 'Source', options: ['Upload File', 'Paste Link'] },
-        { key: 'name', label: 'Name', required: true, placeholder: 'e.g. HR activity register' },
-        { key: 'source', label: 'File', required: true, type: 'file', showIf: (v) => v.kind !== 'Paste Link' },
-        { key: 'link', label: 'Link', required: true, placeholder: 'https://', showIf: (v) => v.kind === 'Paste Link' },
-      ]}
-      onClose={onClose}
-      onSubmit={(v) => {
-        onClose();
-        const file = v.kind === 'Paste Link' ? null : parseFileValue(v.source);
-        const now = new Date().toISOString();
-        const item: EvidenceItem = {
-          id: uid('ev'), name: v.name!.trim(), folderId: `ef-${deptId}`, kind: v.kind === 'Paste Link' ? 'Link' : 'File', linkedTo: linkTo,
-          description: v.kind === 'Paste Link' ? v.link! : '', status: 'Pending verification', uploadedBy: user?.name ?? '—', updatedAt: now,
-          type: detectEvidenceType(file?.name ?? v.name!),
-          ...(file ? { file, versions: [{ file: file.name, at: now, ref: file }] } : {}),
-        };
-        withApproval(
-          {
-            taskId: UPLOAD_TASK, target: `evidence:${item.id}`, title: `Evidence "${item.name}" for a questionnaire answer`,
-            changes: [{ label: 'Question', to: question }, { label: 'Name', to: item.name }, { label: item.kind, to: v.kind === 'Paste Link' ? v.link! : (file?.name ?? '') }],
-            action: { kind: 'list.add', list: 'evidenceItems', item: item as unknown as { id: string } },
-          },
-          () => {
-            setList('evidenceItems', (rows) => [...rows, item]);
-            toast.success('Evidence collected', item.name);
-          },
-          'collect evidence',
-        );
-      }}
-    />
+    <>
+      <Drawer
+        open={open && mode !== 'new'}
+        title="Collect Evidence"
+        subtitle={question.length > 110 ? `${question.slice(0, 110)}…` : question}
+        onClose={close}
+        width={480}
+        footer={<p className="w-full text-[11px] text-muted">Evidence is stored securely and linked to this requirement.</p>}
+      >
+        {mode === 'list' && (
+          <div className="space-y-3 text-xs">
+            {linked.length || pending.length ? (
+              <>
+                {pending.map(({ req, item }) => (
+                  <div key={req.id} className="flex items-center gap-2 rounded-sm border border-hair p-2.5 opacity-70">
+                    <FileText size={14} className="text-muted" />
+                    <span className="flex-1 text-head">{item.name}</span>
+                    <PendingBadge target={req.target} />
+                  </div>
+                ))}
+                {linked.map((e) => (
+                  <div key={e.id} className="flex items-center gap-2 rounded-sm border border-hair p-2.5">
+                    {e.kind === 'Link' ? <Link2 size={14} className="text-muted" /> : <FileText size={14} className="text-muted" />}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate font-medium text-head">{e.name}</div>
+                      <div className="text-[10.5px] text-muted">{e.status} · {e.uploadedBy}</div>
+                    </div>
+                    <FileActions file={e.file} compact />
+                    <button aria-label={`Unlink ${e.name}`} data-action="dept.bp.evidence.unlink" onClick={() => unlink(e)} className="text-muted hover:text-danger"><Link2Off size={13} /></button>
+                  </div>
+                ))}
+              </>
+            ) : (
+              <div className="py-8 text-center">
+                <div className="font-semibold text-head">No evidence added yet</div>
+                <p className="mt-1 text-muted">Add a file or a link to documents, screenshots, or supporting material.</p>
+              </div>
+            )}
+            <div className="flex gap-2">
+              <Button data-action="dept.discovery.evidence.uploadOrLink" onClick={() => setMode('new')}><Plus size={13} /> Add Evidence</Button>
+              <Button variant="outline" data-action="dept.discovery.evidence.chooseExisting" onClick={() => setMode('existing')}>Choose Existing</Button>
+            </div>
+          </div>
+        )}
+        {mode === 'existing' && (
+          <div className="space-y-3 text-xs">
+            <button className="text-primary hover:underline" onClick={() => setMode('list')}>‹ Back</button>
+            <input className="w-full rounded-sm border border-line bg-card px-2.5 py-1.5 text-xs" placeholder="Search company evidence bank..." value={q} onChange={(e) => setQ(e.target.value)} />
+            <div className="divide-y divide-hair rounded-sm border border-hair">
+              {choices.map((e) => (
+                <div key={e.id} className="flex items-center gap-2 px-3 py-2.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium text-head">{e.name}</div>
+                    <div className="text-[10.5px] text-muted">{relTime(e.updatedAt)} • {e.uploadedBy}</div>
+                  </div>
+                  <Button size="sm" variant="outline" data-action="dept.discovery.evidence.linkExisting" onClick={() => link(e)}>Select</Button>
+                </div>
+              ))}
+              {!choices.length && <div className="py-6 text-center text-muted">No evidence matches.</div>}
+            </div>
+          </div>
+        )}
+      </Drawer>
+      <FormModal
+        open={open && mode === 'new'}
+        title="Upload New"
+        submitLabel={submitLabel(role, UPLOAD_TASK, 'Add')}
+        actionId="dept.discovery.evidence.uploadOrLink"
+        description={question.length > 90 ? `${question.slice(0, 90)}…` : question}
+        initial={{ kind, name: '', source: '', link: '', expiry: '' }}
+        fields={[
+          { key: 'kind', label: 'Source', options: ['Upload File', 'Paste Link'] },
+          { key: 'name', label: 'Label', required: true, placeholder: 'e.g. HR activity register' },
+          { key: 'source', label: 'File', required: true, type: 'file', hint: 'Max 500 MB. PDF, DOC, DOCX, XLS, XLSX, PNG, JPG, JPEG, CSV, JSON', showIf: (v) => v.kind !== 'Paste Link' },
+          { key: 'link', label: 'URL', required: true, placeholder: 'https://', showIf: (v) => v.kind === 'Paste Link' },
+          { key: 'expiry', label: 'Expiry Date (optional)', type: 'date' },
+        ]}
+        onClose={() => setMode('list')}
+        onSubmit={(v) => {
+          setMode('list');
+          setKind(v.kind as 'Upload File' | 'Paste Link');
+          const file = v.kind === 'Paste Link' ? null : parseFileValue(v.source);
+          const now = new Date().toISOString();
+          const item: EvidenceItem = {
+            id: uid('ev'), name: v.name!.trim(), folderId: `ef-${deptId}`, kind: v.kind === 'Paste Link' ? 'Link' : 'File', linkedTo: linkTo,
+            description: v.kind === 'Paste Link' ? v.link! : '', status: 'Pending verification', uploadedBy: user?.name ?? '—', updatedAt: now,
+            type: detectEvidenceType(file?.name ?? v.name!), expiry: v.expiry || undefined,
+            history: [{ action: 'Uploaded', by: user?.name ?? '—', role: '', at: now }],
+            ...(file ? { file, versions: [{ file: file.name, at: now, ref: file }] } : {}),
+          };
+          withApproval(
+            {
+              taskId: UPLOAD_TASK, target: `evidence:${item.id}`, title: `Evidence "${item.name}" for ${linkTo || 'a questionnaire answer'}`,
+              changes: [{ label: 'For', to: question }, { label: 'Name', to: item.name }, { label: item.kind, to: v.kind === 'Paste Link' ? v.link! : (file?.name ?? '') }],
+              action: { kind: 'list.add', list: 'evidenceItems', item: item as unknown as { id: string } },
+            },
+            () => {
+              setList('evidenceItems', (rows) => [...rows, item]);
+              toast.success('Evidence collected', item.name);
+            },
+            'collect evidence',
+          );
+        }}
+      />
+    </>
   );
 }
 
@@ -517,6 +641,7 @@ export function QuestionThread({ question, comments, onAdd, onClose }: { questio
       onClose={onClose}
       footer={
         <Button
+          data-action="dept.discovery.thread.post"
           disabled={!text.trim()}
           onClick={() => {
             onAdd(text.trim());

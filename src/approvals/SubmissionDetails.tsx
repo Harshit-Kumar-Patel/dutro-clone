@@ -5,6 +5,7 @@ import { useApp } from '../store/app';
 import { COMPANIES } from '../mock/companies';
 import { downloadStored, fmtSize, loadFile, parseFileValue, readSpreadsheet, type StoredFile } from '../lib/files';
 import type { ApplyAction, ApprovalRequest } from './store';
+import { userById } from '../mock/users';
 
 type Obj = Record<string, unknown>;
 interface FileRef { id?: string; name: string; size?: number | string; type?: string; note?: string }
@@ -116,6 +117,9 @@ function sections(a: ApplyAction): Section[] {
     }
     case 'batch':
       return a.actions.flatMap(sections);
+    case 'consent.apply':
+    case 'pass.grant':
+      return [];
   }
 }
 
@@ -227,8 +231,15 @@ export function SubmissionDetails({ r }: { r: ApprovalRequest }) {
   const uniqFiles = files.filter((f, i) => files.findIndex((x) => (x.id ?? x.name) === (f.id ?? f.name)) === i);
   const secs = sections(r.action).filter((s) => s.rows.length);
   const tone = { new: 'text-ok', edit: 'text-primary', remove: 'text-danger' } as const;
+  const subName = r.submitterName ?? userById(r.submittedBy)?.name ?? 'Submitter';
   return (
     <>
+      {r.submitterNote && (
+        <div className="mt-4 rounded-md border border-primary/25 bg-primary-soft/50 px-3 py-2 text-xs">
+          <div className="text-[10.5px] font-semibold text-primary uppercase">Note from {subName}</div>
+          <p className="mt-0.5 whitespace-pre-wrap text-head">{r.submitterNote}</p>
+        </div>
+      )}
       {(uniqFiles.length > 0 || links.length > 0) && (
         <>
           <div className="mt-5 mb-2 text-[11px] font-semibold tracking-wider text-muted uppercase">Files and links ({uniqFiles.length + links.length})</div>

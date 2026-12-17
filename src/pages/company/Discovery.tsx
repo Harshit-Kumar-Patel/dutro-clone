@@ -1,36 +1,32 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import clsx from 'clsx';
-import { ArrowLeft, Info, MessageSquare, Network, Paperclip, Pencil, Plus, Trash2 } from 'lucide-react';
-import { Banner, Bar, Button, Card, Count, EmptyRow, EmptyState, Field, FilterSelect, IconButton, Input, KpiStrip, Menu, Modal, PageBody, Pill, SearchInput, Select, Table, Tabs, Textarea } from '../../components/ui';
+import { ChevronRight, Download, Info, ListChecks, MessageSquare, Network, Paperclip, Pencil, Plus, SearchCheck, ShieldAlert, Trash2 } from 'lucide-react';
+import { Bar, Button, Count, EmptyRow, EmptyState, FilterSelect, IconButton, KpiStrip, Menu, Modal, PageBody, Pill, SearchInput, Table, Tabs, Textarea } from '../../components/ui';
+import { usePersisted } from '../../lib/persisted';
 import { useApp } from '../../store/app';
-import { withApproval, diff, submitLabel } from '../../approvals/run';
-import { AiMappedControls, CollectEvidenceModal, DfdPanel, EvidencePanel, PiaCard, QuestionEvidence } from './DiscoveryApprovals';
+import { withApproval, submitLabel } from '../../approvals/run';
+import { modeFor } from '../../approvals/policy';
+import { showForbidden } from '../../toast/toast';
+import { CollectEvidenceModal, DfdPanel, QuestionEvidence } from './DiscoveryApprovals';
 import { bankFor } from '../../mock/questionBank';
 import { exportPdf, exportWord } from '../../lib/files';
-import { exportRopa, ropaGapAnalysis } from '../../lib/exports';
-import { useCurrentUser } from '../../store/app';
-import { uid } from '../../lib/util';
+import { exportRopa } from '../../lib/exports';
+import { downloadRopaPdf } from './process/RecordPage';
+import { DataFlowTab, ElementLineageTab } from './process/DeptLineage';
+import { emptyRopa } from '../../mock/ropa';
 import { PendingBadge } from '../../approvals/PendingBadge';
-import { approvalMode } from '../../auth/permissions';
 import { useAuth } from '../../auth/useAuth';
 import { usePage } from '../../store/ui';
 import { toast } from '../../toast/toast';
-import { DEPARTMENTS, deptById } from '../../mock/companies';
-import { CONTROLS, CONTROL_STATUSES, FRAMEWORKS, statusColor } from '../../mock/controls';
-import { QUESTIONS, type BusinessProcess } from '../../mock/records';
+import { deptById } from '../../mock/companies';
+import { CONTROL_STATUSES, FRAMEWORKS, byRef, categoryNo, statusColor, type Control } from '../../mock/controls';
+import { ControlViewDrawer } from './Framework';
+import { isLinked } from '../../mock/records';
+import { seedQuestions, type QItem } from '../../mock/questionnaire';
 import { fmtDate } from '../../lib/util';
 
 type Tab = 'overview' | 'controls' | 'processes' | 'lineage' | 'dfd';
-
-interface QItem {
-  id: string;
-  text: string;
-  custom?: boolean;
-  answers: string[];
-}
-
-const freshQuestions = (): QItem[] => QUESTIONS.map((text, i) => ({ id: `q${i}`, text, answers: [''] }));
 
 /** "What are the different activities…" questions offer a list of example activities. */
 const hasExamples = (text: string) => /different activities/i.test(text);
@@ -41,7 +37,7 @@ function Examples({ type }: { type: string }) {
   if (!list.length) return null;
   return (
     <div className="mt-1">
-      <button type="button" className="text-[11px] font-medium text-primary hover:underline" onClick={() => setOpen(!open)}>
+      <button type="button" data-action="dept.discovery.questionnaire.toggleExamples" className="text-[11px] font-medium text-primary hover:underline" onClick={() => setOpen(!open)}>
         {open ? 'Hide examples' : 'Show examples'}
       </button>
       {open && (
@@ -87,7 +83,7 @@ function QuestionBankModal({ open, type, existing, onClose, onAdd }: { open: boo
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={!picked.length} onClick={() => onAdd(picked)}>
+          <Button disabled={!picked.length} data-action="dept.discovery.questionnaire.addQuestion" onClick={() => onAdd(picked)}>
             Add Selected ({picked.length})
           </Button>
         </>
@@ -97,14 +93,14 @@ function QuestionBankModal({ open, type, existing, onClose, onAdd }: { open: boo
       <div className="grid grid-cols-[220px_1fr] gap-4">
         <nav className="max-h-[60vh] space-y-0.5 overflow-y-auto" aria-label="Question categories">
           {[{ name: ALL, n: total }, ...bank.categories.map((c) => ({ name: c.name, n: c.questions.length }))].map((c) => (
-            <button key={c.name} onClick={() => setCat(c.name)} className={clsx('flex w-full items-center justify-between rounded-sm px-2.5 py-2 text-left text-xs', cat === c.name ? 'bg-primary-soft font-medium text-primary' : 'text-head hover:bg-soft')}>
+            <button key={c.name} data-action="dept.discovery.questionnaire.bankCategory" onClick={() => setCat(c.name)} className={clsx('flex w-full items-center justify-between rounded-sm px-2.5 py-2 text-left text-xs', cat === c.name ? 'bg-primary-soft font-medium text-primary' : 'text-head hover:bg-soft')}>
               {c.name}
               <span className="text-[10px] text-muted">{c.n}</span>
             </button>
           ))}
         </nav>
         <div className="max-h-[60vh] overflow-y-auto">
-          <SearchInput placeholder="Search questions..." value={q} onChange={(e) => setQ(e.target.value)} className="mb-2" />
+          <SearchInput data-action="dept.discovery.questionnaire.bankSearch" placeholder="Search questions..." value={q} onChange={(e) => setQ(e.target.value)} className="mb-2" />
           {cats.map((c) => {
             const list = c.questions.filter((x) => x.q.toLowerCase().includes(q.toLowerCase()));
             if (!list.length) return null;
@@ -138,7 +134,7 @@ function QuestionBankModal({ open, type, existing, onClose, onAdd }: { open: boo
 
 /** Inline evidence box under a question (Collect Evidence). */
 function QuestionEvidenceBox({ linkTo, onAdd, onClose }: { linkTo: string; onAdd: () => void; onClose: () => void }) {
-  const has = useApp((s) => s.records.evidenceItems.some((e) => e.linkedTo === linkTo));
+  const has = useApp((s) => s.records.evidenceItems.some((e) => isLinked(e, linkTo)));
   return (
     <div className="mt-2 rounded-sm border border-dashed border-hair p-3 text-xs">
       <div className="flex items-start justify-between gap-2">
@@ -150,7 +146,7 @@ function QuestionEvidenceBox({ linkTo, onAdd, onClose }: { linkTo: string; onAdd
           <span className="text-sm leading-none">×</span>
         </IconButton>
       </div>
-      <Button size="sm" variant="outline" className="mt-2" onClick={onAdd}>
+      <Button size="sm" variant="outline" className="mt-2" data-action="dept.discovery.evidence.uploadOrLink" onClick={onAdd}>
         <Plus size={12} /> Add Evidence
       </Button>
     </div>
@@ -159,7 +155,8 @@ function QuestionEvidenceBox({ linkTo, onAdd, onClose }: { linkTo: string; onAdd
 
 function Questionnaire({ deptId }: { deptId: string }) {
   const dept = deptById(deptId)!;
-  const [items, setItems] = useState<QItem[]>(freshQuestions);
+  const role = useAuth((s) => s.role);
+  const [items, setItems] = usePersisted<QItem[]>(`questionnaire:${deptId}`, seedQuestions(deptId, dept.type));
   const [customOpen, setCustomOpen] = useState(false);
   const [customText, setCustomText] = useState('');
   const [bankOpen, setBankOpen] = useState(false);
@@ -169,10 +166,6 @@ function Questionnaire({ deptId }: { deptId: string }) {
   const { companyId = '' } = useParams();
   const openThread = (it: QItem) => navigate(`/c/${companyId}/workspace?channel=${encodeURIComponent(dept.name)}&thread=Questionnaire&topic=${encodeURIComponent(it.text)}`);
   const custom = dept.type === 'Other';
-  useEffect(() => {
-    setItems(deptById(deptId)?.type === 'Other' ? [] : freshQuestions());
-    setCustomOpen(false);
-  }, [deptId]);
   const linkFor = (it: QItem) => `${dept.name} questionnaire: ${it.text}`;
   const total = items.length;
   const answered = items.filter((it) => it.answers.some((x) => x.trim())).length;
@@ -197,33 +190,68 @@ function Questionnaire({ deptId }: { deptId: string }) {
             items={[
               {
                 label: 'Export as PDF',
+                actionId: 'dept.discovery.questionnaire.exportPdf',
                 onClick: () =>
-                  exportPdf(`${dept.name} - Privacy Questionnaire.pdf`, `Privacy Questionnaire — ${dept.name}`, [
-                    `Department type: ${dept.type} · ${answered} / ${total} questions answered`,
-                    ...items.flatMap((it, i) => ['', `Q${i + 1}. ${it.text}`, `Answer: ${it.answers.filter((x) => x.trim()).join('; ') || '— not answered —'}`]),
-                  ]),
+                  withApproval(
+                    { actionId: 'dept.discovery.questionnaire.exportPdf', kind: 'export', target: `q-pdf:${dept.id}`, title: `Export ${dept.name} questionnaire PDF`, changes: [], action: { kind: 'pass.grant' } },
+                    () =>
+                      exportPdf(`${dept.name} - Privacy Questionnaire.pdf`, `Privacy Questionnaire — ${dept.name}`, [
+                        `Department type: ${dept.type} · ${answered} / ${total} questions answered`,
+                        ...items.flatMap((it, i) => ['', `Q${i + 1}. ${it.text}`, `Answer: ${it.answers.filter((x) => x.trim()).join('; ') || '— not answered —'}`]),
+                      ]),
+                    'export questionnaire PDF',
+                  ),
               },
               {
                 label: 'Export as Word',
+                actionId: 'dept.discovery.questionnaire.exportWord',
                 onClick: () =>
-                  exportWord(`${dept.name} - Privacy Questionnaire.doc`, `Privacy Questionnaire — ${dept.name}`, [
-                    { text: `Department type: ${dept.type} · ${answered} / ${total} questions answered` },
-                    { table: [['#', 'Question', 'Answer'], ...items.map((it, i) => [i + 1, it.text, it.answers.filter((x) => x.trim()).join('; ') || '—'])] },
-                  ]),
+                  withApproval(
+                    { actionId: 'dept.discovery.questionnaire.exportWord', kind: 'export', target: `q-doc:${dept.id}`, title: `Export ${dept.name} questionnaire Word`, changes: [], action: { kind: 'pass.grant' } },
+                    () =>
+                      exportWord(`${dept.name} - Privacy Questionnaire.doc`, `Privacy Questionnaire — ${dept.name}`, [
+                        { text: `Department type: ${dept.type} · ${answered} / ${total} questions answered` },
+                        { table: [['#', 'Question', 'Answer'], ...items.map((it, i) => [i + 1, it.text, it.answers.filter((x) => x.trim()).join('; ') || '—'])] },
+                      ]),
+                    'export questionnaire Word',
+                  ),
               },
             ]}
           />
           {custom ? (
-            <Button onClick={() => { setCustomText(''); setCustomOpen(true); }}>
+            <Button
+              data-action="dept.discovery.questionnaire.addQuestion"
+              onClick={() => {
+                if (modeFor(role, 'dept.discovery.questionnaire.addQuestion') === 'denied') return showForbidden('add question');
+                setCustomText('');
+                setCustomOpen(true);
+              }}
+            >
               <Plus size={13} /> Add Question
             </Button>
           ) : (
             <Menu
               label="Actions"
               align="right"
+              actionId="dept.discovery.questionnaire.actionsMenu"
               items={[
-                { label: 'Add from Question Bank', onClick: () => setBankOpen(true) },
-                { label: 'Add Custom Question', onClick: () => { setCustomText(''); setCustomOpen(true); } },
+                {
+                  label: 'Add from Question Bank',
+                  actionId: 'dept.discovery.questionnaire.addQuestion',
+                  onClick: () => {
+                    if (modeFor(role, 'dept.discovery.questionnaire.addQuestion') === 'denied') return showForbidden('add question');
+                    setBankOpen(true);
+                  },
+                },
+                {
+                  label: 'Add Custom Question',
+                  actionId: 'dept.discovery.questionnaire.addQuestion',
+                  onClick: () => {
+                    if (modeFor(role, 'dept.discovery.questionnaire.addQuestion') === 'denied') return showForbidden('add question');
+                    setCustomText('');
+                    setCustomOpen(true);
+                  },
+                },
               ]}
             />
           )}
@@ -243,6 +271,7 @@ function Questionnaire({ deptId }: { deptId: string }) {
               Cancel
             </Button>
             <Button
+              data-action="dept.discovery.questionnaire.addQuestion"
               disabled={!customText.trim()}
               onClick={() => {
                 addQuestions([customText.trim()], true);
@@ -276,16 +305,16 @@ function Questionnaire({ deptId }: { deptId: string }) {
                 <Menu
                   align="right"
                   trigger={
-                    <IconButton aria-label={`Question ${qi + 1} actions`} className="border border-hair">
+                    <IconButton aria-label={`Question ${qi + 1} actions`} data-action="dept.discovery.questionnaire.questionMenu" className="border border-hair">
                       <Plus size={14} />
                     </IconButton>
                   }
                   items={[
-                    { label: 'Collect Evidence', icon: <Paperclip size={13} />, onClick: () => setEvidenceOpen({ ...evidenceOpen, [it.id]: !evidenceOpen[it.id] }) },
-                    { label: 'Thread', icon: <MessageSquare size={13} />, onClick: () => openThread(it) },
+                    { label: 'Collect Evidence', actionId: 'dept.discovery.evidence.uploadOrLink', icon: <Paperclip size={13} />, onClick: () => setEvidenceOpen({ ...evidenceOpen, [it.id]: !evidenceOpen[it.id] }) },
+                    { label: 'Thread', actionId: 'dept.discovery.questionnaire.openThread', icon: <MessageSquare size={13} />, onClick: () => openThread(it) },
                   ]}
                 />
-                <IconButton aria-label={`Remove question ${qi + 1}`} className="hover:text-danger" onClick={() => setItems(items.filter((x) => x.id !== it.id))}>
+                <IconButton aria-label={`Remove question ${qi + 1}`} data-action="dept.discovery.questionnaire.removeQuestion" className="hover:text-danger" onClick={() => setItems(items.filter((x) => x.id !== it.id))}>
                   <Trash2 size={14} />
                 </IconButton>
               </div>
@@ -317,37 +346,93 @@ function Questionnaire({ deptId }: { deptId: string }) {
 }
 
 function ControlsTab({ deptId }: { deptId: string }) {
-  const dept = deptById(deptId)!;
+  const dept = deptById(deptId) ?? { name: deptId };
+  const nav = useNavigate();
+  const { companyId } = useParams();
+  const controls = useApp((s) => s.records.controls);
+  const [q, setQ] = useState('');
   const [status, setStatus] = useState('');
   const [reg, setReg] = useState('');
-  const tagged = CONTROLS.filter((c) => c.departments.includes(deptId));
-  const rows = tagged.filter((c) => (!status || c.status === status) && (!reg || c.framework === reg));
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [evidenceFor, setEvidenceFor] = useState<Control | null>(null);
+  const tagged = controls.filter((c) => c.departments.includes(deptId)).sort(byRef);
+  const rows = tagged.filter((c) => (!q || `${c.id} ${c.title}`.toLowerCase().includes(q.toLowerCase())) && (!status || c.status === status) && (!reg || c.laws.includes(reg)));
+  const thread = (c: Control) => nav(`/c/${companyId}/workspace?channel=${deptId}&thread=Controls&topic=${encodeURIComponent(`Control ${c.id}`)}`);
+  const open = tagged.find((c) => c.id === viewing) ?? null;
+  if (!tagged.length) return <div className="mt-6"><EmptyState title={`No controls are tagged to ${dept.name}`} body="Tag controls via Edit Controls in the Framework Library." /></div>;
+  const cats = [...new Set(rows.map((c) => c.category))];
   return (
     <div className="mt-6">
-      <AiMappedControls deptId={deptId} />
-      <p className="mb-4 text-xs text-muted">
-        {tagged.length} controls tagged to {dept.name}
-      </p>
-      <KpiStrip items={CONTROL_STATUSES.map((s) => ({ label: s, value: tagged.filter((c) => c.status === s).length, tone: s === 'Compliant' ? 'ok' : s === 'Partially Compliant' ? 'warn' : s === 'Non-Compliant' ? 'danger' : undefined }))} />
-      <div className="mt-5 mb-3 flex gap-2 items-center">
-        <FilterSelect label="Status" options={CONTROL_STATUSES} value={status} onChange={setStatus} />
-        <FilterSelect label="Regulation" options={FRAMEWORKS} value={reg} onChange={setReg} />
+      <KpiStrip
+        items={[
+          { label: 'Total Controls', value: tagged.length },
+          ...CONTROL_STATUSES.map((s) => ({ label: s, value: tagged.filter((c) => c.status === s).length, tone: s === 'Compliant' ? ('ok' as const) : s === 'Partially Compliant' ? ('warn' as const) : s === 'Non-Compliant' ? ('danger' as const) : undefined })),
+        ]}
+      />
+      <div className="mt-5 mb-3 flex flex-wrap items-center gap-2">
+        <SearchInput data-action="dept.discovery.controls.search" placeholder="Search controls…" value={q} onChange={(e) => setQ(e.target.value)} className="w-60" />
+        <FilterSelect data-action="dept.discovery.controls.filterStatus" label="Status" options={CONTROL_STATUSES} value={status} onChange={setStatus} />
+        <FilterSelect data-action="dept.discovery.controls.filterRegulation" label="Regulation" options={[...FRAMEWORKS]} value={reg} onChange={setReg} />
+        <Count shown={rows.length} total={tagged.length} />
       </div>
-      {tagged.length ? (
-        <Table head={['Control ID', 'Title', 'Framework', 'Status']}>
-          {rows.map((c) => (
-            <tr key={c.category + c.id}>
-              <td className="font-mono text-[11px] text-muted">{c.id}</td>
-              <td className="text-head">{c.title}</td>
-              <td>{c.framework}</td>
-              <td className={clsx('font-medium', statusColor[c.status])}>{c.status}</td>
-            </tr>
-          ))}
-          {!rows.length && <EmptyRow cols={4}>No controls match these filters.</EmptyRow>}
-        </Table>
-      ) : (
-        <EmptyState title={`No controls are tagged to ${dept.name}`} body="Tag controls via Edit Controls in the Framework Library." />
-      )}
+      <h3 className="mb-2 text-xs font-semibold text-head">
+        {tagged.length} controls tagged to {dept.name}
+      </h3>
+      <div className="overflow-hidden rounded-sm border border-hair bg-card">
+        <div className="grid grid-cols-[48px_1fr_150px] border-b border-hair bg-soft/60 px-4 py-2.5 text-[10px] font-semibold tracking-[0.06em] text-muted uppercase">
+          <span>#</span>
+          <span>Category / Control</span>
+          <span className="text-right">Status</span>
+        </div>
+        {cats.map((cat) => (
+          <div key={cat}>
+            <div className="grid grid-cols-[48px_1fr] border-b border-hair bg-page/60 px-4 py-2 text-xs">
+              <span className="text-muted">{categoryNo(cat, controls)}</span>
+              <span className="font-medium text-head">{cat}</span>
+            </div>
+            {[...new Set(rows.filter((c) => c.category === cat).map((c) => c.subCategory))].map((sub) => (
+              <div key={sub}>
+                <div className="border-b border-hair px-4 py-2 pl-[64px] text-[11px] text-muted">{sub}</div>
+                {rows.filter((c) => c.subCategory === sub).map((c) => (
+                  <div key={c.id} className="grid grid-cols-[48px_1fr_150px] items-center border-b border-hair px-4 py-2.5 text-xs last:border-0">
+                    <span />
+                    <div className="flex min-w-0 items-center gap-2 pl-4">
+                      <span className="rounded-sm bg-primary-soft px-1.5 py-0.5 font-mono text-[10.5px] text-primary">{c.id}</span>
+                      <button data-action="dept.discovery.controls.view" onClick={() => setViewing(c.id)} className="truncate text-left text-head hover:text-primary" title={c.title}>{c.title}</button>
+                      <Menu
+                        align="right"
+                        trigger={<button aria-label={`Evidence or thread for ${c.id}`} data-action="dept.discovery.controls.itemMenu" className="grid size-6 shrink-0 place-items-center rounded-sm text-muted hover:bg-soft hover:text-primary"><Plus size={14} /></button>}
+                        items={[
+                          { label: 'Collect Evidence', actionId: 'dept.discovery.evidence.uploadOrLink', icon: <Paperclip size={13} />, onClick: () => setEvidenceFor(c) },
+                          { label: 'Thread', actionId: 'dept.discovery.controls.openThread', icon: <MessageSquare size={13} />, onClick: () => thread(c) },
+                        ]}
+                      />
+                    </div>
+                    <span className="flex items-center justify-end gap-2">
+                      <span className={clsx('font-medium', statusColor[c.status])}>{c.status}</span>
+                      <button aria-label={`Open ${c.id}`} data-action="dept.discovery.controls.view" onClick={() => setViewing(c.id)} className="text-muted hover:text-primary"><ChevronRight size={14} /></button>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        ))}
+        {!rows.length && <div className="py-8 text-center text-xs text-muted">No controls match these filters.</div>}
+      </div>
+      <ControlViewDrawer
+        control={open}
+        onClose={() => setViewing(null)}
+        footer={
+          open && (
+            <>
+              <Button variant="outline" data-action="dept.discovery.evidence.uploadOrLink" onClick={() => setEvidenceFor(open)}><Paperclip size={13} /> Evidence</Button>
+              <Button variant="outline" data-action="dept.discovery.controls.openThread" onClick={() => thread(open)}><MessageSquare size={13} /> Thread</Button>
+            </>
+          )
+        }
+      />
+      <CollectEvidenceModal open={!!evidenceFor} deptId={deptId} linkTo={`Control ${evidenceFor?.id ?? ''}`} question={evidenceFor ? `${evidenceFor.id} ${evidenceFor.subCategory}` : ''} onClose={() => setEvidenceFor(null)} />
     </div>
   );
 }
@@ -356,14 +441,26 @@ function ProcessesTab({ deptId }: { deptId: string }) {
   const { companyId } = useParams();
   const nav = useNavigate();
   const processes = useApp((st) => st.processes);
+  const ropas = useApp((st) => st.records.ropa);
   const createProcess = useApp((st) => st.createProcess);
   const role = useAuth((st) => st.role);
   const [status, setStatus] = useState('');
   const [risk, setRisk] = useState('');
   const [q, setQ] = useState('');
+  const [sort, setSort] = useState<{ key: 'name' | 'owner' | 'status' | 'risk' | 'revalidation'; dir: 1 | -1 }>({ key: 'name', dir: 1 });
   const mine = processes.filter((b) => b.department === deptId);
-  const shown = mine.filter((b) => `${b.name} ${b.owner}`.toLowerCase().includes(q.toLowerCase()) && (!status || b.status === status) && (!risk || b.risk === risk));
-  const open = (id: string) => nav(`/c/${companyId}/discovery/${deptId}/process/${id}`);
+  const shown = mine
+    .filter((b) => `${b.name} ${b.owner}`.toLowerCase().includes(q.toLowerCase()) && (!status || b.status === status) && (!risk || b.risk === risk))
+    .sort((a, b) => String(a[sort.key] ?? '').localeCompare(String(b[sort.key] ?? '')) * sort.dir);
+  const base = (id: string) => `/c/${companyId}/discovery/${deptId}/process/${id}`;
+  const open = (id: string) => nav(base(id));
+  const th = (key: typeof sort.key, label: string) => (
+    <button data-action="dept.discovery.processes.sort" className="inline-flex items-center gap-1 uppercase" onClick={() => setSort({ key, dir: sort.key === key ? (-sort.dir as 1 | -1) : 1 })}>
+      {label}
+      {sort.key === key && <span>{sort.dir === 1 ? '↑' : '↓'}</span>}
+    </button>
+  );
+  const add = () => open(createProcess(deptId));
   return (
     <div className="mt-6">
       <div className="mb-4 flex items-center justify-between">
@@ -373,223 +470,140 @@ function ProcessesTab({ deptId }: { deptId: string }) {
             {mine.length} record{mine.length === 1 ? '' : 's'} in this department
           </p>
         </div>
-        <div className="flex gap-2">
-          <Button
-            variant="outline"
-            disabled={!mine.length}
-            onClick={() => {
-              const gaps = useApp.getState().records.gaps;
-              const found = ropaGapAnalysis(mine, gaps, deptById(deptId)?.owner ?? '—');
-              if (!found.length) return toast.success('ROPA gap analysis complete', 'No new gaps: every record has its purpose, lawful basis, data subjects, data categories and retention.');
-              useApp.getState().setRecords({ gaps: [...found, ...gaps] });
-              toast.success('ROPA gap analysis complete', `${found.length} new gap${found.length === 1 ? '' : 's'} added to Gap Analysis.`);
-            }}
-          >
-            ROPA Gap Analysis
-          </Button>
-          <Menu
-            label="Actions"
-            align="right"
-            items={[
-              { label: 'New Business Process', onClick: () => open(createProcess(deptId)) },
-              { label: 'Export Excel (ROPA)', onClick: () => exportRopa(mine, 'xlsx', deptById(deptId)?.name) },
-              { label: 'Export CSV (ROPA)', onClick: () => exportRopa(mine, 'csv', deptById(deptId)?.name) },
-            ]}
-          />
-        </div>
+        <Menu
+          label="Actions"
+          align="right"
+          actionId="dept.discovery.processes.actionsMenu"
+          items={[
+            {
+              label: 'New Business Process',
+              actionId: 'dept.bp.record.create',
+              onClick: () => {
+                if (modeFor(role, 'dept.bp.record.create') === 'denied') return showForbidden('create business process');
+                add();
+              },
+            },
+            {
+              label: 'Export Excel (ROPA)',
+              actionId: 'dept.bp.record.exportRopa',
+              onClick: () =>
+                withApproval(
+                  { actionId: 'dept.bp.record.exportRopa', kind: 'export', target: `ropa-xlsx:${deptId}`, title: 'Export ROPA Excel', changes: [], action: { kind: 'pass.grant' } },
+                  () => exportRopa(mine, 'xlsx', deptById(deptId)?.name),
+                  'export ROPA',
+                ),
+            },
+            {
+              label: 'Export CSV (ROPA)',
+              actionId: 'dept.bp.record.exportRopa',
+              onClick: () =>
+                withApproval(
+                  { actionId: 'dept.bp.record.exportRopa', kind: 'export', target: `ropa-csv:${deptId}`, title: 'Export ROPA CSV', changes: [], action: { kind: 'pass.grant' } },
+                  () => exportRopa(mine, 'csv', deptById(deptId)?.name),
+                  'export ROPA',
+                ),
+            },
+          ]}
+        />
       </div>
       <KpiStrip
         items={[
           { label: 'Total', value: mine.length },
           { label: 'Active', value: mine.filter((b) => b.status === 'Active').length, tone: 'ok' },
           { label: 'Draft', value: mine.filter((b) => b.status === 'Draft').length },
-          { label: 'Under Review', value: mine.filter((b) => b.status === 'Under Review').length, tone: 'primary' },
+          { label: 'Under Review', value: mine.filter((b) => b.status === 'Under Review').length, tone: 'warn' },
         ]}
       />
-      <div className="mt-5 mb-3 flex items-center gap-2">
-        <SearchInput placeholder="Search by name or owner..." value={q} onChange={(e) => setQ(e.target.value)} className="w-60" />
-        <FilterSelect label="Status" options={['Active', 'Draft', 'Under Review']} value={status} onChange={setStatus} />
-        <FilterSelect label="Risk Level" options={['Low', 'Medium', 'High']} value={risk} onChange={setRisk} />
-        <Count shown={shown.length} total={mine.length} />
-      </div>
-      <Table head={['Name', 'Owner', 'Status', 'Risk', 'Revalidation', '']}>
-        {shown.map((b) => (
-          <tr key={b.id}>
-            <td>
-              <div className="font-medium text-head">{b.name}</div>
-              {b.purpose && <div className="line-clamp-2 max-w-md text-[11px] text-muted">{b.purpose}</div>}
-            </td>
-            <td>{b.owner}</td>
-            <td>
-              <Pill tone={b.status === 'Active' ? 'green' : b.status === 'Draft' ? 'grey' : 'blue'}>{b.status}</Pill>
-            </td>
-            <td className={b.risk === 'High' ? 'text-danger' : b.risk === 'Medium' ? 'text-warn' : 'text-ok'}>{b.risk}</td>
-            <td className="text-muted">{fmtDate(b.revalidation)}</td>
-            <td className="text-right">
-              <span className="inline-flex items-center gap-0.5">
-                <PendingBadge target={`process:${b.id}`} className="mr-1" />
-                <IconButton aria-label={`Edit ${b.name}`} onClick={() => open(b.id)}>
-                  <Pencil size={14} />
-                </IconButton>
-                <IconButton
-                  aria-label={submitLabel(role, 'delete-a-ropa-record', '') ? `Delete ${b.name} (submit for review)` : `Delete ${b.name}`}
-                  className="hover:text-danger"
-                  onClick={() =>
-                    withApproval(
-                      { taskId: 'delete-a-ropa-record', target: `process:${b.id}`, title: `Delete business process ${b.name}`, changes: [{ label: 'Record', from: b.name, to: 'Deleted' }], action: { kind: 'process.delete', id: b.id } },
-                      () => {
-                        useApp.setState({ processes: useApp.getState().processes.filter((x) => x.id !== b.id) });
-                        toast.success('Business process deleted', b.name);
-                      },
-                      'delete business process',
-                    )
-                  }
-                >
-                  <Trash2 size={14} />
-                </IconButton>
-              </span>
-            </td>
-          </tr>
-        ))}
-        {!shown.length && <EmptyRow cols={6}>No business processes yet.</EmptyRow>}
-      </Table>
-    </div>
-  );
-}
-
-const PROCESS_FIELDS: { key: keyof BusinessProcess; label: string; options?: string[]; textarea?: boolean }[] = [
-  { key: 'name', label: 'Name' },
-  { key: 'owner', label: 'Owner' },
-  { key: 'purpose', label: 'Purpose of processing', textarea: true },
-  { key: 'legalBasis', label: 'Legal basis', options: ['', 'Consent', 'Contract', 'Legal obligation', 'Legitimate interests', 'Vital interests', 'Public task'] },
-  { key: 'dataSubjects', label: 'Data subjects', textarea: true },
-  { key: 'dataCategories', label: 'Personal data categories', textarea: true },
-  { key: 'retention', label: 'Retention period' },
-  { key: 'risk', label: 'Risk', options: ['Low', 'Medium', 'High'] },
-  { key: 'revalidation', label: 'Revalidation date' },
-];
-
-/** Business process record page. Edits are saved as a Draft. */
-export function ProcessRecordPage() {
-  const { companyId, deptId = '', processId = '' } = useParams();
-  const dept = deptById(deptId);
-  const record = useApp((st) => st.processes.find((p) => p.id === processId));
-  const updateProcess = useApp((st) => st.updateProcess);
-  const role = useAuth((st) => st.role);
-  const [values, setValues] = useState<Partial<BusinessProcess>>({});
-  usePage(record?.name ?? 'Business process', `Discovery · ${dept?.name ?? ''} · Business process`);
-  useEffect(() => {
-    if (record) setValues(record);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [processId]);
-  if (!record || !dept) return <PageBody>Business process not found.</PageBody>;
-  const back = `/c/${companyId}/discovery/${deptId}?tab=processes`;
-  const patch = () => ({ ...values, name: values.name?.trim() || 'Untitled business process' });
-  const saveDraft = () => {
-    updateProcess(record.id, { ...patch(), status: 'Draft' });
-    toast.success('Draft saved');
-  };
-  // Submitting is the approval step: submitters wait for Level 1, approvers activate it directly.
-  // A record never approved before is a new ROPA record (create task); later submits are edits.
-  const taskId = record.approvedOnce ? 'edit-a-ropa-record' : 'create-a-ropa-record-business-process';
-  const submit = () => {
-    const p = patch();
-    const prev = record.status;
-    // A new record's draft is the submitter's own; an approved record keeps its values until the edit is approved.
-    const held = record.approvedOnce ? {} : p;
-    withApproval(
-      {
-        taskId,
-        target: `process:${record.id}`,
-        title: `${record.approvedOnce ? 'Edit' : 'New'} business process ${p.name} (${dept.name})`,
-        changes: record.approvedOnce ? diff(record, p, Object.fromEntries(PROCESS_FIELDS.map((f) => [f.key, f.label]))) : PROCESS_FIELDS.filter((f) => p[f.key]).map((f) => ({ label: f.label, to: String(p[f.key]) })),
-        action: { kind: 'process.update', id: record.id, patch: { ...p, status: 'Active', approvedOnce: true } },
-        revert: { kind: 'process.update', id: record.id, patch: { status: prev === 'Under Review' ? 'Draft' : prev } },
-      },
-      () => {
-        updateProcess(record.id, { ...p, status: 'Active', approvedOnce: true });
-        toast.success('Business process activated', 'No approval needed for your role.');
-      },
-      'submit business process',
-      () => updateProcess(record.id, { ...held, status: 'Under Review' }),
-    );
-  };
-  const mode = approvalMode(role, taskId);
-  return (
-    <PageBody>
-      <Link to={back} className="inline-flex items-center gap-1 text-xs text-primary">
-        <ArrowLeft size={13} /> Back to {dept.name} business processes
-      </Link>
-      <div className="mt-4 mb-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <h2 className="text-lg font-bold text-head">{record.name}</h2>
-          <Pill tone={record.status === 'Active' ? 'green' : record.status === 'Draft' ? 'grey' : 'blue'}>
-            {record.status}
-          </Pill>
-          <PendingBadge target={`process:${record.id}`} />
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={saveDraft} disabled={record.status === 'Under Review'}>
-            Save draft
-          </Button>
-          <Button onClick={submit} disabled={record.status === 'Under Review'}>
-            {mode === 'submit' ? 'Submit for review' : record.status === 'Active' ? 'Save and activate' : 'Approve and activate'}
-          </Button>
-        </div>
-      </div>
-      <Card className="grid gap-4 p-6 md:grid-cols-2">
-        {PROCESS_FIELDS.map((f) => (
-          <Field key={f.key} label={f.label}>
-            {f.options ? (
-              <Select value={(values[f.key] as string) ?? ''} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}>
-                {f.options.map((o) => (
-                  <option key={o} value={o}>
-                    {o || 'Select...'}
-                  </option>
-                ))}
-              </Select>
-            ) : f.textarea ? (
-              <Textarea value={(values[f.key] as string) ?? ''} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })} />
-            ) : (
-              <Input type={f.key === 'revalidation' ? 'date' : 'text'} value={(values[f.key] as string) ?? ''} onChange={(e) => setValues({ ...values, [f.key]: e.target.value })} />
-            )}
-          </Field>
-        ))}
-      </Card>
-      <p className="mt-3 text-[11px] text-muted">Saving keeps the record as a Draft until it is submitted and approved.</p>
-      <PiaCard key={record.id} record={record} />
-      <EvidencePanel deptId={deptId} linkTo={`Business process: ${record.name}`} />
-    </PageBody>
-  );
-}
-
-function LineageEmpty({ kind }: { kind: 'Element Lineage' | 'Data Flow Diagrams' }) {
-  const [dept, setDept] = useState('');
-  return (
-    <div className="mt-6">
-      <div className="mb-3 flex items-center gap-3">
-        <Select value={dept} onChange={(e) => setDept(e.target.value)} className="w-52">
-          <option value="">All departments</option>
-          {DEPARTMENTS.map((d) => (
-            <option key={d.id}>{d.name}</option>
-          ))}
-        </Select>
-        <span className="text-xs text-muted">0 processes · Updated just now</span>
-      </div>
-      <Banner icon={<Info size={14} />}>
-        Built from the business processes and their Personal Data Inventory.{' '}
-        <button className="font-semibold underline" onClick={() => toast.info(kind, 'Each process contributes its data elements, systems and recipients.')}>
-          Details
-        </button>
-      </Banner>
-      <EmptyState className="mt-4" icon={<Network size={24} />} title="No processes with data in this scope" body="Add data elements to a business process to see its lineage here." />
+      {!mine.length ? (
+        <EmptyState className="mt-5" icon={<Network size={24} />} title="No business processes for this department yet" action={<Button data-action="dept.bp.record.create" onClick={add}>Add First Business Process</Button>} />
+      ) : (
+        <>
+          <div className="mt-5 mb-3 flex items-center gap-2">
+            <SearchInput data-action="dept.discovery.processes.search" placeholder="Search by name or owner..." value={q} onChange={(e) => setQ(e.target.value)} className="w-60" />
+            <FilterSelect data-action="dept.discovery.processes.filterStatus" label="Status" options={['Draft', 'Active', 'Under Review', 'Archived', 'Rejected']} value={status} onChange={setStatus} />
+            <FilterSelect data-action="dept.discovery.processes.filterRisk" label="Risk Level" options={['Not Assessed', 'Low', 'Medium', 'High', 'Very High', 'Incomplete']} value={risk} onChange={setRisk} />
+            <Count shown={shown.length} total={mine.length} />
+          </div>
+          <Table head={[th('name', 'Name'), th('owner', 'Owner'), th('status', 'Status'), th('risk', 'Risk'), th('revalidation', 'Revalidation'), '']}>
+            {shown.map((b) => {
+              const desc = ropas.find((r) => r.id === b.id)?.description || b.purpose;
+              return (
+                <tr key={b.id}>
+                  <td>
+                    <button data-action="dept.discovery.processes.open" className="text-left font-medium text-head hover:text-primary" onClick={() => open(b.id)}>
+                      {b.name === 'Untitled business process' ? 'No Record Name' : b.name}
+                    </button>
+                    {desc && <div className="line-clamp-1 max-w-md text-[11px] text-muted">{desc}</div>}
+                  </td>
+                  <td>{b.owner}</td>
+                  <td>
+                    <Pill tone={b.status === 'Active' ? 'green' : b.status === 'Under Review' ? 'amber' : b.status === 'Rejected' ? 'red' : 'grey'}>{b.status}</Pill>
+                  </td>
+                  <td className={b.risk === 'High' || b.risk === 'Very High' ? 'text-danger' : b.risk === 'Medium' ? 'text-warn' : b.risk === 'Low' ? 'text-ok' : 'text-muted'}>{b.risk}</td>
+                  <td className="text-muted">{b.revalidation ? fmtDate(b.revalidation) : '—'}</td>
+                  <td className="text-right">
+                    <span className="inline-flex items-center gap-0.5">
+                      <PendingBadge target={`process:${b.id}`} className="mr-1" />
+                      <IconButton aria-label={`Control Mapping for ${b.name}`} title="Control Mapping" data-action="dept.discovery.processes.openControlMapping" onClick={() => nav(`${base(b.id)}/control-mapping`)}>
+                        <ListChecks size={14} />
+                      </IconButton>
+                      <IconButton aria-label={`ROPA Gap Analysis for ${b.name}`} title="ROPA Gap Analysis" data-action="dept.discovery.processes.openGapAnalysis" onClick={() => nav(`${base(b.id)}/gap-analysis`)}>
+                        <SearchCheck size={14} />
+                      </IconButton>
+                      <IconButton aria-label={`Privacy Impact Assessment for ${b.name}`} title="Privacy Impact Assessment" data-action="dept.discovery.processes.openPia" onClick={() => nav(`${base(b.id)}/pia`)}>
+                        <ShieldAlert size={14} />
+                      </IconButton>
+                      <IconButton
+                        aria-label={`Download PDF report for ${b.name}`}
+                        title="Download PDF Report"
+                        data-action="dept.bp.record.exportRopa"
+                        onClick={() =>
+                          withApproval(
+                            { actionId: 'dept.bp.record.exportRopa', kind: 'export', target: `ropa-pdf:${b.id}`, title: `Download ROPA PDF for ${b.name}`, changes: [], action: { kind: 'pass.grant' } },
+                            () => downloadRopaPdf(b, ropas.find((r) => r.id === b.id) ?? emptyRopa(b.id)),
+                            'download ROPA PDF',
+                          )
+                        }
+                      >
+                        <Download size={14} />
+                      </IconButton>
+                      <IconButton aria-label={`Edit ${b.name}`} title="Edit" data-action="dept.discovery.processes.open" onClick={() => open(b.id)}>
+                        <Pencil size={14} />
+                      </IconButton>
+                      <IconButton
+                        aria-label={submitLabel(role, 'delete-a-ropa-record', '') ? `Delete ${b.name} (submit for review)` : `Delete ${b.name}`}
+                        title="Delete"
+                        data-action="dept.bp.record.delete"
+                        className="hover:text-danger"
+                        onClick={() =>
+                          withApproval(
+                            { actionId: 'dept.bp.record.delete', taskId: 'delete-a-ropa-record', target: `process:${b.id}`, title: `Delete business process ${b.name}`, changes: [{ label: 'Record', from: b.name, to: 'Deleted' }], action: { kind: 'process.delete', id: b.id } },
+                            () => {
+                              useApp.setState({ processes: useApp.getState().processes.filter((x) => x.id !== b.id) });
+                              toast.success('Business process deleted', b.name);
+                            },
+                            'delete business process',
+                          )
+                        }
+                      >
+                        <Trash2 size={14} />
+                      </IconButton>
+                    </span>
+                  </td>
+                </tr>
+              );
+            })}
+            {!shown.length && <EmptyRow cols={6}>No business processes match these filters.</EmptyRow>}
+          </Table>
+        </>
+      )}
     </div>
   );
 }
 
 export function DiscoveryPage() {
   const { deptId = '' } = useParams();
-  const dept = deptById(deptId);
+  const dept = useApp((s) => s.records.departments.find((d) => d.id === deptId)) ?? deptById(deptId);
   usePage(`Discovery — ${dept?.name ?? ''}`, 'Department data inventory and privacy assessment');
   const [params, setParams] = useSearchParams();
   const tab = (params.get('tab') as Tab) || 'overview';
@@ -597,6 +611,7 @@ export function DiscoveryPage() {
   return (
     <PageBody>
       <Tabs
+        actionId="dept.discovery.tab"
         value={tab}
         onChange={(k) => setParams({ tab: k })}
         tabs={[
@@ -609,16 +624,16 @@ export function DiscoveryPage() {
       />
       {tab === 'overview' && (
         <>
-          <Questionnaire deptId={deptId} />
+          <Questionnaire key={deptId} deptId={deptId} />
         </>
       )}
       {tab === 'controls' && <ControlsTab deptId={deptId} />}
       {tab === 'processes' && <ProcessesTab deptId={deptId} />}
-      {tab === 'lineage' && <LineageEmpty kind="Element Lineage" />}
+      {tab === 'lineage' && <ElementLineageTab deptId={deptId} />}
       {tab === 'dfd' && (
         <div className="mt-6">
           <DfdPanel deptId={deptId} />
-          <LineageEmpty kind="Data Flow Diagrams" />
+          <DataFlowTab deptId={deptId} />
         </div>
       )}
     </PageBody>

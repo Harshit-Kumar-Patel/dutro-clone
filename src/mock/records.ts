@@ -21,13 +21,9 @@ export interface Vendor {
 }
 
 export const VENDORS: Vendor[] = [
-  { id: 'v1', name: 'Acorn Analytics', department: 'Marketing', documents: ['DPA', 'MSA'], risk: 'Not Assessed', updatedAt: '2026-11-30' },
-  { id: 'v2', name: 'Brightpay Payroll', department: 'HR', documents: ['DPA'], risk: 'Medium', updatedAt: '2026-11-24' },
-  { id: 'v3', name: 'Cloudnest Hosting', department: 'Engineering', documents: ['DPA', 'MSA'], risk: 'Low', updatedAt: '2026-11-18' },
-  { id: 'v4', name: 'Docuvault Storage', department: 'Legal', documents: ['MSA'], risk: 'Not Assessed', updatedAt: '2026-11-12' },
-  { id: 'v5', name: 'Ledgerline Accounting', department: 'Finance', documents: ['DPA', 'MSA'], risk: 'High', updatedAt: '2026-11-05' },
-  { id: 'v6', name: 'Shieldpoint SOC', department: 'IT Security', documents: ['DPA'], risk: 'Low', updatedAt: '2026-10-29' },
-  { id: 'v7', name: 'Talkwave Helpdesk', department: 'Customer Support', documents: [], risk: 'Not Assessed', updatedAt: '2026-10-21' },
+  { id: 'v1', name: 'Ledgerline Accounting', department: 'Finance', documents: [], risk: 'Not Assessed', updatedAt: '2026-07-10', details: { 'Service Provided': 'Payroll processing', Industry: 'Financial Services', Geography: 'India, Mumbai', 'Country of Incorporation': 'India', 'Employee Count': '201 - 1000', 'Vendor Role': 'Processor', 'Vendor Description': 'Outsourced accounting and payroll bureau.', 'Has DPO?': 'No', 'Data Subjects': 'Employees', 'Data Categories': 'Identity, Employment', 'Data Elements': 'Full Name, Employee ID, Salary', 'Purpose of Processing': 'Monthly payroll and statutory filings', 'Volume of Data Subjects': '1,000-10,000', 'Frequency of Data Sharing': 'Monthly', 'Data Sharing Mechanism': 'SFTP', 'Certifications Obtained': 'ISO/IEC 27001', 'Incident Response Plan': 'Yes', 'Data Breach in last 12 months': 'No', 'Data Processing Agreement (DPA)': 'In negotiation' } },
+  { id: 'v2', name: 'Cloudnest Hosting', department: '', documents: [], risk: 'Not Assessed', updatedAt: '2026-11-25' },
+  { id: 'v3', name: 'Verifirst Screening', department: '', documents: [], risk: 'Not Assessed', updatedAt: '2026-11-25' },
 ];
 
 /* ---------- Evidence ---------- */
@@ -44,7 +40,7 @@ export const EVIDENCE_FOLDERS: EvidenceFolder[] = DEPARTMENTS.map((d, i) => ({
   name: d.name,
   owner: d.owner,
   updatedAt: daysAgo(i * 3 + 1),
-  items: [4, 2, 6, 3, 1, 0, 2, 0, 1][i] ?? 0,
+  items: 0,
 }));
 
 export const EVIDENCE_KPIS = { total: 19, verified: 11, pending: 5, expiringSoon: 2, expired: 1 };
@@ -77,7 +73,7 @@ export interface Gap {
 }
 
 export const GAP_TYPES = ['Missing', 'Compliance', 'Process', 'Documentation'] as const;
-export const GAP_LAWS = ['Mexico LFPDPPP 2025', 'California CCPA 2018', 'Indian DPDP Rules 2025', 'Indian DPDPA 2023', 'California CPRA 2023', 'EU GDPR', 'UK GDPR'] as const;
+export const GAP_LAWS = ['Mexico LFPDPPP 2025', 'California CCPA 2018', 'Indian DPDP Rules 2025', 'Indian DPDPA 2023', 'California CPRA 2023'] as const;
 
 /** A remediation step on a gap or risk. */
 export interface ActionItem {
@@ -87,11 +83,8 @@ export interface ActionItem {
   done: boolean;
 }
 
-export const GAPS: Gap[] = [
-  { id: 'GAP-001', title: 'No documented retention period for candidate CVs', source: 'Business Process', department: 'HR', severity: 'Medium', status: 'Open', owner: 'Lena Lind', ownerSubtitle: 'Head of HR', description: 'Candidate CVs in the recruitment system have no defined retention period and no deletion mechanism, so applicant data is kept indefinitely.', gapType: 'Compliance', sourceDetail: 'Recruitment', controls: '2.1 Retention schedule', law: 'Indian DPDPA 2023', dueDate: '2027-01-15', residualRisk: 'Low', evidence: ['Candidate privacy notice'], createdAt: '2026-11-25' },
-  { id: 'GAP-002', title: 'Analytics vendor processes data without a signed DPA', source: 'VPA', department: 'Marketing', severity: 'High', status: 'Open', owner: 'Felix Berg', ownerSubtitle: 'Marketing lead', description: 'The analytics vendor receives visitor identifiers but no data processing agreement has been signed.', gapType: 'Documentation', sourceDetail: 'Web analytics vendor assessment', controls: '5.1 Vendor due diligence', law: 'EU GDPR', dueDate: '2026-12-31', residualRisk: 'Medium', createdAt: '2026-11-20' },
-  { id: 'GAP-003', title: 'Privacy notice link missing from signup form', source: 'Website', department: 'Engineering', severity: 'Low', status: 'Open', owner: 'Jonas Silva', description: 'The signup form collects personal data without linking to the privacy notice.', gapType: 'Missing', sourceDetail: 'www.testcorp.example/signup', controls: '20.1 Privacy notice', law: 'Indian DPDPA 2023', residualRisk: 'Low', createdAt: '2026-11-18' },
-];
+/** The register starts with the gaps accepted from Talent Acquisition's gap analysis (see ropaSeed). */
+export const GAPS: Gap[] = [];
 
 export const severityColor: Record<Severity, string> = {
   Critical: 'text-danger',
@@ -128,8 +121,8 @@ export interface BusinessProcess {
   name: string;
   department: string;
   owner: string;
-  status: 'Active' | 'Draft' | 'Under Review';
-  risk: 'Low' | 'Medium' | 'High';
+  status: 'Active' | 'Draft' | 'Under Review' | 'Archived' | 'Rejected';
+  risk: 'Low' | 'Medium' | 'High' | 'Very High' | 'Not Assessed' | 'Incomplete';
   revalidation: string;
   purpose?: string;
   legalBasis?: string;
@@ -143,13 +136,12 @@ export interface BusinessProcess {
 }
 
 export const BUSINESS_PROCESSES: BusinessProcess[] = [
-  { id: 'bp1', name: 'Employee onboarding', department: 'hr', owner: 'Lena Lind', status: 'Active', risk: 'Medium', revalidation: '2027-03-01' },
-  { id: 'bp2', name: 'Recruitment & applicant tracking', department: 'hr', owner: 'Lena Lind', status: 'Draft', risk: 'High', revalidation: '2027-01-15' },
-  { id: 'bp3', name: 'Payroll processing', department: 'finance', owner: 'Ines Novak', status: 'Active', risk: 'Medium', revalidation: '2027-02-10' },
-  { id: 'bp4', name: 'Product telemetry', department: 'engineering', owner: 'Jonas Silva', status: 'Under Review', risk: 'Medium', revalidation: '2026-12-30' },
-  { id: 'bp5', name: 'Access reviews', department: 'it-security', owner: 'Omar Haddad', status: 'Active', risk: 'Low', revalidation: '2027-04-01' },
-  { id: 'bp6', name: 'Contract management', department: 'legal', owner: 'Clara Rossi', status: 'Draft', risk: 'Low', revalidation: '2027-05-20' },
-  { id: 'bp7', name: 'Newsletter campaigns', department: 'marketing', owner: 'Felix Berg', status: 'Active', risk: 'Medium', revalidation: '2027-01-05' },
+  { id: 'bp1', name: 'Employee Benefits Administration', department: 'hr', owner: 'Rohan Mehta', status: 'Active', risk: 'Not Assessed', revalidation: '', approvedOnce: true },
+  { id: 'bp2', name: 'Talent Acquisition', department: 'hr', owner: 'Lena Lind', status: 'Active', risk: 'Not Assessed', revalidation: '', approvedOnce: true },
+  { id: 'bp3', name: 'Payroll Processing', department: 'finance', owner: 'Lena Lind', status: 'Draft', risk: 'Not Assessed', revalidation: '' },
+  { id: 'bp4', name: 'Client Billing', department: 'finance', owner: 'Lena Lind', status: 'Draft', risk: 'Not Assessed', revalidation: '' },
+  { id: 'bp5', name: 'Workplace and Operational Administration', department: 'admin', owner: 'Lena Lind', status: 'Draft', risk: 'Not Assessed', revalidation: '' },
+  { id: 'bp6', name: 'Facility Access Management', department: 'operations', owner: '', status: 'Draft', risk: 'Not Assessed', revalidation: '' },
 ];
 
 /* ---------- Discovery questionnaire ---------- */
@@ -204,7 +196,7 @@ const TEMPLATES: [Stream, Significance, (a: string) => string][] = [
   ['RISK', 'High', (a) => `${a} recorded a medium-severity compliance gap: "Retention schedule missing"`],
   ['ASSESSMENT', 'Low', (a) => `${a} answered 3 questions in the HR privacy questionnaire`],
   ['VENDOR', 'Medium', (a) => `${a} uploaded a DPA for Cloudnest Hosting`],
-  ['EVIDENCE', 'Low', (a) => `${a} verified evidence "Access review Q3" in IT Security`],
+  ['EVIDENCE', 'Low', (a) => `${a} verified evidence "Access review Q3" in Operations`],
   ['POLICY', 'Medium', (a) => `${a} moved "Data Storage Policy" to In Review`],
   ['ACCESS', 'Low', (a) => `${a} was assigned to Test Corp`],
   ['RISK', 'High', (a) => `${a} raised the severity of GAP-002 to High`],
@@ -274,7 +266,13 @@ export interface EvidenceItem {
   /** Record it backs, e.g. "Control 1.2.1" or "Business process: Payroll". Empty when unlinked. */
   linkedTo: string;
   description: string;
-  status: 'Pending verification' | 'Verified' | 'Changes requested' | 'Unverified';
+  status: 'Pending verification' | 'In review' | 'Verified' | 'Changes requested' | 'Unverified';
+  /** Verification steps, oldest first. */
+  history?: { action: string; by: string; role: string; at: string; comment?: string }[];
+  /** Other records this evidence was linked to with Choose Existing. */
+  alsoLinked?: string[];
+  /** Who was asked to verify it (Request Verification). */
+  reviewer?: string;
   uploadedBy: string;
   updatedAt: string;
   /** Evidence type: Certificate, Policy, Assessment, Report, Log, Contract or Spreadsheet. */
@@ -291,13 +289,18 @@ export interface EvidenceItem {
   review?: { decision: 'Verified' | 'Changes requested'; by: string; role: string; comment?: string; at: string; file?: string };
 }
 
+/** True when the evidence backs this record (directly or through Choose Existing). */
+export const isLinked = (e: { linkedTo: string; alsoLinked?: string[] }, linkTo: string) => e.linkedTo === linkTo || !!e.alsoLinked?.includes(linkTo);
+
 export const EVIDENCE_TYPES = ['Certificate', 'Policy', 'Assessment', 'Report', 'Log', 'Contract', 'Spreadsheet'] as const;
-export const EVIDENCE_STATUSES = ['Verified', 'Pending Verification', 'Changes Requested', 'Awaiting My Review', 'Unverified', 'Expiring Soon', 'Expired'] as const;
+export const EVIDENCE_STATUSES = ['Verified', 'Pending', 'In Review', 'Changes Requested', 'Awaiting My Review', 'Expiring Soon', 'Expired', 'Unverified'] as const;
 
 export const EVIDENCE_ITEMS: EvidenceItem[] = [
-  { id: 'ev-1', name: 'Access review Q3.pdf', folderId: 'ef-it-security', kind: 'File', linkedTo: 'Control 3.2.1', description: 'Quarterly privileged access review', status: 'Verified', uploadedBy: 'Omar Haddad', updatedAt: '2026-11-18T09:00:00.000Z', type: 'Report', verifiedBy: 'Dana Okafor · Nov 19, 2026' },
-  { id: 'ev-2', name: 'Encryption standard.docx', folderId: 'ef-it-security', kind: 'File', linkedTo: '', description: 'Encryption at rest standard', status: 'Verified', uploadedBy: 'Omar Haddad', updatedAt: '2026-11-18T09:00:00.000Z', type: 'Policy', expiry: '2027-11-18', verifiedBy: 'Dana Okafor · Nov 19, 2026' },
-  { id: 'ev-3', name: 'Candidate privacy notice', folderId: 'ef-hr', kind: 'Link', linkedTo: 'Business process: Recruitment', description: 'https://intranet.example/hr/notice', status: 'Verified', uploadedBy: 'Lena Lind', updatedAt: '2026-11-13T09:00:00.000Z', type: 'Policy', verifiedBy: 'Dana Okafor · Nov 14, 2026' },
+  { id: 'ev-1', name: 'Access review Q3.pdf', folderId: 'ef-operations', kind: 'File', linkedTo: 'Control 3.16.1', description: 'Quarterly privileged access review', status: 'Verified', uploadedBy: 'Nadia Mensah', updatedAt: '2026-11-18T09:00:00.000Z', type: 'Report', verifiedBy: 'Dana Okafor · Nov 19, 2026' },
+  { id: 'ev-2', name: 'Encryption standard.docx', folderId: 'ef-operations', kind: 'File', linkedTo: '', description: 'Encryption at rest standard', status: 'Verified', uploadedBy: 'Nadia Mensah', updatedAt: '2026-11-18T09:00:00.000Z', type: 'Policy', expiry: '2027-11-18', verifiedBy: 'Dana Okafor · Nov 19, 2026' },
+  { id: 'ev-3', name: 'Candidate privacy notice', folderId: 'ef-hr', kind: 'Link', linkedTo: 'Business process: Talent Acquisition', description: 'https://intranet.example/hr/notice', status: 'Verified', uploadedBy: 'Lena Lind', updatedAt: '2026-11-13T09:00:00.000Z', type: 'Policy', verifiedBy: 'Dana Okafor · Nov 14, 2026' },
+  { id: 'ev-4', name: 'Employee privacy policy.pdf', folderId: 'ef-hr', kind: 'File', linkedTo: '', description: 'Privacy policy shared with all employees', status: 'Pending verification', uploadedBy: 'Rohan Mehta', updatedAt: '2026-11-24T09:00:00.000Z', type: 'Policy', history: [{ action: 'Uploaded', by: 'Rohan Mehta', role: 'Dept POC', at: '2026-11-24T09:00:00.000Z' }] },
+  { id: 'ev-5', name: 'Vendor DPA draft.docx', folderId: 'ef-finance', kind: 'File', linkedTo: 'Vendor: Ledgerline Accounting', description: 'Draft data processing agreement', status: 'Pending verification', uploadedBy: 'Ines Novak', updatedAt: '2026-11-25T09:00:00.000Z', type: 'Contract', history: [{ action: 'Uploaded', by: 'Ines Novak', role: 'Dept Owner', at: '2026-11-25T09:00:00.000Z' }] },
 ];
 
 /** A gap finding raised while assessing a department (Discovery › Department Overview). */
@@ -311,8 +314,8 @@ export interface Finding {
 export const FINDINGS: Finding[] = [
   { id: 'f-1', deptId: 'hr', title: 'Candidate CVs kept with no retention period', status: 'Suggested' },
   { id: 'f-2', deptId: 'hr', title: 'Background checks run without a documented legal basis', status: 'Accepted' },
-  { id: 'f-3', deptId: 'it-security', title: 'Admin accounts not reviewed every quarter', status: 'Suggested' },
-  { id: 'f-4', deptId: 'engineering', title: 'Production data copied to test environments', status: 'Suggested' },
+  { id: 'f-3', deptId: 'operations', title: 'Admin accounts not reviewed every quarter', status: 'Suggested' },
+  { id: 'f-4', deptId: 'finance', title: 'Client invoices kept with no retention period', status: 'Suggested' },
 ];
 
 /** A control the AI suggested for a department (Discovery › Control Framework). */
@@ -325,10 +328,10 @@ export interface AiMapping {
 }
 
 export const AI_MAPPINGS: AiMapping[] = [
-  { id: 'ai-1', deptId: 'hr', controlId: '2.1.3', title: 'Define retention periods per data category', status: 'Suggested' },
-  { id: 'ai-2', deptId: 'hr', controlId: '1.4.2', title: 'Record the legal basis for each processing activity', status: 'Suggested' },
-  { id: 'ai-3', deptId: 'it-security', controlId: '3.2.1', title: 'Review privileged access quarterly', status: 'Suggested' },
-  { id: 'ai-4', deptId: 'engineering', controlId: '3.1.1', title: 'Encrypt personal data at rest', status: 'Suggested' },
+  { id: 'ai-1', deptId: 'hr', controlId: '2.1.1', title: 'Retention schedule', status: 'Suggested' },
+  { id: 'ai-2', deptId: 'hr', controlId: '18.1.1', title: 'Identification of lawful basis per processing activity', status: 'Suggested' },
+  { id: 'ai-3', deptId: 'operations', controlId: '3.16.1', title: 'Access control and least privilege', status: 'Suggested' },
+  { id: 'ai-4', deptId: 'finance', controlId: '5.2.1', title: 'Data Processing Agreements', status: 'Suggested' },
 ];
 
 /** Data flow diagram status per department (Discovery › Data Flow Diagrams). */
@@ -337,6 +340,8 @@ export interface Dfd {
   id: string;
   status: 'Draft' | 'Under Review' | 'Approved';
   updatedAt: string;
+  /** Fingerprint of each process's record when the diagram was sent for approval; a later change makes it stale. */
+  snapshot?: Record<string, string>;
 }
 
 /** A self-registered account waiting for an Enterprise Admin. */

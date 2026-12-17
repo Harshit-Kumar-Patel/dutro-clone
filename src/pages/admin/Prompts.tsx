@@ -45,7 +45,7 @@ function PromptCard({ flow, def, state, onChange }: { flow: string; def: PromptD
               <div className="text-[13px] font-semibold text-head">{f.label}</div>
               <div className="text-[11px] text-muted">{f.note}</div>
             </div>
-            <Button size="sm" variant="ghost" onClick={() => copy(draft[f.key] ?? '')}>
+            <Button size="sm" variant="ghost" data-action="admin.prompts.copy" onClick={() => copy(draft[f.key] ?? '')}>
               <Copy size={12} /> Copy
             </Button>
           </div>
@@ -66,14 +66,14 @@ function PromptCard({ flow, def, state, onChange }: { flow: string; def: PromptD
         </div>
       ))}
       <div className="mt-4 flex gap-2">
-        <Button disabled={!dirty} onClick={() => setSaving(true)}>
+        <Button data-action="admin.prompts.prompt.save" disabled={!dirty} onClick={() => setSaving(true)}>
           Save
         </Button>
-        <Button variant="outline" onClick={() => setHistory(true)}>
+        <Button variant="outline" data-action="admin.prompts.history" onClick={() => setHistory(true)}>
           <History size={13} /> History
         </Button>
         {dirty && (
-          <Button variant="ghost" onClick={() => setDraft(live.values)}>
+          <Button variant="ghost" data-action="admin.prompts.discard" onClick={() => setDraft(live.values)}>
             Discard changes
           </Button>
         )}
@@ -84,6 +84,7 @@ function PromptCard({ flow, def, state, onChange }: { flow: string; def: PromptD
         title={`Save ${def.title} wording`}
         description="Saved wording goes live: the next queued job uses it. Earlier wording stays in History."
         submitLabel="Save and make live"
+        actionId="admin.prompts.prompt.save"
         fields={[{ key: 'label', label: 'What changed', required: true, placeholder: 'e.g. Added Graph field to the context' }]}
         onClose={() => setSaving(false)}
         onSubmit={(v) => {
@@ -102,7 +103,7 @@ function PromptCard({ flow, def, state, onChange }: { flow: string; def: PromptD
                 <div className="min-w-0">
                   <div className="flex items-center gap-2 font-semibold text-head">
                     {v.id === state.live && <Pill tone="green">Live</Pill>} <span className="truncate">{v.label}</span>
-                    <button aria-label="Rename" className="text-muted hover:text-head" onClick={() => setRenaming(v)}>
+                    <button aria-label="Rename" data-action="admin.prompts.version.rename" className="text-muted hover:text-head" onClick={() => setRenaming(v)}>
                       <Pencil size={11} />
                     </button>
                   </div>
@@ -111,7 +112,7 @@ function PromptCard({ flow, def, state, onChange }: { flow: string; def: PromptD
                   </div>
                 </div>
                 {v.id !== state.live && (
-                  <Button size="sm" variant="outline" onClick={() => setConfirm(v)}>
+                  <Button size="sm" variant="outline" data-action="admin.prompts.version.makeLive" onClick={() => setConfirm(v)}>
                     Use this version
                   </Button>
                 )}
@@ -120,7 +121,7 @@ function PromptCard({ flow, def, state, onChange }: { flow: string; def: PromptD
                 <details key={f.key} className="mt-2">
                   <summary className="cursor-pointer text-[11px] font-medium text-head">{f.label}</summary>
                   <pre className="mt-1 max-h-48 overflow-auto rounded-sm bg-soft p-2 font-mono text-[10.5px] whitespace-pre-wrap text-head">{v.values[f.key]}</pre>
-                  <Button size="sm" variant="ghost" onClick={() => copy(v.values[f.key] ?? '')}>
+                  <Button size="sm" variant="ghost" data-action="admin.prompts.copy" onClick={() => copy(v.values[f.key] ?? '')}>
                     <Copy size={11} /> Copy
                   </Button>
                 </details>
@@ -139,6 +140,7 @@ function PromptCard({ flow, def, state, onChange }: { flow: string; def: PromptD
               Cancel
             </Button>
             <Button
+              data-action="admin.prompts.version.makeLive"
               onClick={() => {
                 onChange({ ...state, live: confirm!.id });
                 setDraft(confirm!.values);
@@ -156,6 +158,7 @@ function PromptCard({ flow, def, state, onChange }: { flow: string; def: PromptD
       <FormModal
         open={!!renaming}
         title="Rename version"
+        actionId="admin.prompts.version.rename"
         initial={{ label: renaming?.label ?? '' }}
         fields={[{ key: 'label', label: 'Name', required: true }]}
         onClose={() => setRenaming(null)}
@@ -176,7 +179,7 @@ export function PromptsPage() {
   return (
     <PageBody>
       <p className="mb-3 text-xs text-muted">Saved wording is used the next time a job is queued. Placeholders are filled for that run.</p>
-      <Tabs value={flow} onChange={setFlow} tabs={PROMPT_FLOWS.map((x) => ({ key: x.id, label: x.label }))} />
+      <Tabs actionId="admin.prompts.tab" value={flow} onChange={setFlow} tabs={PROMPT_FLOWS.map((x) => ({ key: x.id, label: x.label }))} />
       <Card className="mt-4 p-5 text-xs">
         <div className="text-[13px] font-semibold text-head">Call structure</div>
         <p className="mt-1 text-muted">These are the instructions and business information sent to the AI. The linked fields below are editable.</p>

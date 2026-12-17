@@ -71,7 +71,7 @@ export function CookieDashboard() {
           </div>
           <div className="flex flex-col items-end gap-2">
             <Segmented accent="cookie" value={range} onChange={setRange} options={[{ key: '7', label: '7D' }, { key: '30', label: '30D' }, { key: '90', label: '90D' }]} />
-            <FilterSelect label="Domains · 1 selected" options={COOKIE_DOMAINS} value="" onChange={() => {}} className="w-52" />
+            <FilterSelect label="Domains · 1 selected" options={COOKIE_DOMAINS} value="" onChange={() => { }} className="w-52" />
           </div>
         </div>
         <div className="mt-6 grid grid-cols-2 divide-x divide-hair rounded-sm border border-hair md:grid-cols-5">
@@ -124,7 +124,7 @@ export function CookieScans() {
   };
   return (
     <PageBody>
-      <Heading title="Scans" sub="Crawl a domain to discover cookies, storage and pixels." actions={<Button variant="cookie" onClick={start} disabled={running}>{running ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />} {running ? 'Scanning...' : 'New scan'}</Button>} />
+      <Heading title="Scans" sub="Crawl a domain to discover cookies, storage and pixels." actions={<Button variant="cookie" data-action="cookie.scans.scan.start" onClick={() => withApproval({ actionId: 'cookie.scans.scan.start', kind: 'agent', target: `cookie-scan:${domain}`, title: `Run cookie scan on ${domain}`, changes: [], action: { kind: 'pass.grant' } }, start, 'run cookie scan')} disabled={running}>{running ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />} {running ? 'Scanning...' : 'New scan'}</Button>} />
       <div className="mb-6 grid grid-cols-3 gap-3">
         {[['Last scan', fmtDate(scans[0]!.startedAt)], ['Items found', scans[0]!.found], ['New since last scan', scans[0]!.newItems]].map(([l, v]) => (
           <Card key={l as string} className="p-4">
@@ -167,11 +167,12 @@ export function CookieInventory() {
         title="Cookies & providers"
         actions={
           <>
-            <Button variant="outline" onClick={() => toast.success('Draft saved')}>
+            <Button variant="outline" data-action="cookie.inventory.saveDraft" onClick={() => withApproval({ actionId: 'cookie.inventory.saveDraft', kind: 'data', target: 'cookie-inv:draft', title: 'Save cookie inventory draft', changes: [], action: { kind: 'pass.grant' } }, () => toast.success('Draft saved'), 'save cookie draft')}>
               <Save size={13} /> Save Draft
             </Button>
             <Button
               variant="cookie"
+              data-action="cookie.inventory.addCookie"
               onClick={() => setAdding(true)}
             >
               <Plus size={13} /> Add Cookie
@@ -200,7 +201,7 @@ export function CookieInventory() {
                     <Pill tone={c.review === 'Reviewed' ? 'green' : 'amber'}>{c.review}</Pill>
                   </td>
                   <td>
-                    <Button size="sm" variant="outline" onClick={() => setRows(rows.map((r) => (r.id === c.id ? { ...r, review: 'Reviewed' } : r)))} disabled={c.review === 'Reviewed'}>
+                    <Button size="sm" variant="outline" data-action="cookie.inventory.review" onClick={() => withApproval({ actionId: 'cookie.inventory.review', kind: 'data', target: `cookie-rev:${c.id}`, title: `Mark cookie ${c.name} reviewed`, changes: [], action: { kind: 'pass.grant' } }, () => setRows(rows.map((r) => (r.id === c.id ? { ...r, review: 'Reviewed' } : r))), 'review cookie')} disabled={c.review === 'Reviewed'}>
                       Mark reviewed
                     </Button>
                   </td>
@@ -262,7 +263,7 @@ export function CookieInventory() {
 export function CookieTesting() {
   usePage('Consent testing', 'Consent validation');
   const domain = useDomain();
-  const [runs, setRuns] = useState(TEST_RUNS);
+  const [runs, setRuns] = usePersisted('cookie-test-runs', TEST_RUNS);
   const [running, setRunning] = useState(false);
   return (
     <PageBody>
@@ -272,6 +273,7 @@ export function CookieTesting() {
         actions={
           <Button
             variant="cookie"
+            data-action="cookie.testing.run"
             disabled={running}
             onClick={() => {
               setRunning(true);
@@ -356,7 +358,7 @@ function BannerStepper({ open, initial, onClose, onSave }: { open: boolean; init
           <Button variant="outline" onClick={step === 0 ? onClose : () => setStep(step - 1)}>
             {step === 0 ? 'Cancel' : 'Back'}
           </Button>
-          <Button variant="cookie" disabled={!stepValid} onClick={() => (last ? onSave(d) : setStep(step + 1))}>
+          <Button variant="cookie" data-action={last ? 'cookie.banner.save' : undefined} disabled={!stepValid} onClick={() => (last ? onSave(d) : setStep(step + 1))}>
             {last ? 'Save draft' : 'Next'}
           </Button>
         </>
@@ -444,10 +446,10 @@ export function CookieBanner() {
         title="Banner Design"
         actions={
           <>
-            <Button variant="outline" onClick={() => setGallery(true)}>
+            <Button variant="outline" data-action="cookie.banner.openTemplates" onClick={() => setGallery(true)}>
               Start from template
             </Button>
-            <Button variant="outline" onClick={() => nav(`/c/${companyId}/cookie/releases`)}>
+            <Button variant="outline" data-action="cookie.banner.openReleases" onClick={() => nav(`/c/${companyId}/cookie/releases`)}>
               <History size={13} /> View releases
             </Button>
           </>
@@ -474,7 +476,7 @@ export function CookieBanner() {
               </dd>
             </div>
           </dl>
-          <Button variant="cookie" className="w-full" onClick={() => setEditing(true)}>
+          <Button variant="cookie" className="w-full" data-action="cookie.banner.save" onClick={() => setEditing(true)}>
             Edit draft
           </Button>
         </Card>
@@ -489,6 +491,7 @@ export function CookieBanner() {
           {BANNER_TEMPLATES.map((tpl) => (
             <button
               key={tpl.name}
+              data-action="cookie.banner.applyTemplate"
               onClick={() => {
                 setDraft(tpl.draft);
                 setGallery(false);
@@ -516,9 +519,15 @@ export function CookieBanner() {
         initial={draft}
         onClose={() => setEditing(false)}
         onSave={(d) => {
-          setDraft(d);
           setEditing(false);
-          toast.success('Draft saved', 'Submit it from Delivery > Releases when ready.');
+          withApproval(
+            { actionId: 'cookie.banner.save', kind: 'data', target: 'cookie-banner:draft', title: 'Save cookie banner draft', changes: [], action: { kind: 'pass.grant' } },
+            () => {
+              setDraft(d);
+              toast.success('Draft saved', 'Submit it from Delivery > Releases when ready.');
+            },
+            'save cookie banner',
+          );
         }}
       />
     </PageBody>
@@ -550,6 +559,7 @@ export function CookiePolicy() {
           <>
             <Button
               variant="indigo"
+              data-action="cookie.policy.translateAi"
               disabled={translating || draft.translated.length === POLICY_LANGUAGES.length}
               onClick={() => {
                 setTranslating(true);
@@ -562,20 +572,21 @@ export function CookiePolicy() {
             >
               {translating ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />} Translate with AI
             </Button>
-            <Button variant="outline" disabled={draft.mode !== 'dutro' || !ready} onClick={() => downloadBlob(new Blob([html()], { type: 'text/html' }), `cookie-policy-${lang}.html`)}>
+            <Button variant="outline" data-action="cookie.policy.downloadHtml" disabled={draft.mode !== 'dutro' || !ready} onClick={() => withApproval({ actionId: 'cookie.policy.downloadHtml', kind: 'export', target: `cookie-policy:${lang}`, title: 'Download cookie policy HTML', changes: [], action: { kind: 'pass.grant' } }, () => downloadBlob(new Blob([html()], { type: 'text/html' }), `cookie-policy-${lang}.html`), 'download cookie policy')}>
               <Download size={13} /> Download HTML
             </Button>
           </>
         }
       />
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <Segmented accent="cookie" value={draft.mode} onChange={(m) => setDraft({ ...draft, mode: m })} options={[{ key: 'dutro', label: 'Generated policy' }, { key: 'own', label: 'My own policy' }]} />
+        <Segmented actionId="cookie.policy.mode" accent="cookie" value={draft.mode} onChange={(m) => setDraft({ ...draft, mode: m })} options={[{ key: 'dutro', label: 'Generated policy' }, { key: 'own', label: 'My own policy' }]} />
         {draft.mode === 'dutro' && (
           <div className="flex flex-wrap items-center gap-1">
             <Languages size={14} className="mr-1 text-muted" />
             {POLICY_LANGUAGES.map((l) => (
               <button
                 key={l}
+                data-action="cookie.policy.selectLanguage"
                 title={draft.translated.includes(l) ? undefined : 'Not translated yet'}
                 onClick={() => setLang(l)}
                 className={clsx('rounded-sm px-2 py-1 font-mono text-[11px]', lang === l ? 'bg-cookie text-white' : draft.translated.includes(l) ? 'text-head hover:bg-soft' : 'text-muted/60 hover:bg-soft')}
@@ -601,11 +612,18 @@ export function CookiePolicy() {
             <Button
               variant="cookie"
               className="w-full"
+              data-action="cookie.policy.save"
               disabled={!dirty}
-              onClick={() => {
-                setSaved({ ...draft, savedAt: new Date().toISOString() });
-                toast.success('Policy saved', `${draft.translated.length} language${draft.translated.length === 1 ? '' : 's'}`);
-              }}
+              onClick={() =>
+                withApproval(
+                  { actionId: 'cookie.policy.save', kind: 'data', target: 'cookie-policy:draft', title: 'Save cookie policy', changes: [], action: { kind: 'pass.grant' } },
+                  () => {
+                    setSaved({ ...draft, savedAt: new Date().toISOString() });
+                    toast.success('Policy saved', `${draft.translated.length} language${draft.translated.length === 1 ? '' : 's'}`);
+                  },
+                  'save cookie policy',
+                )
+              }
             >
               <Save size={13} /> Save
             </Button>
@@ -614,36 +632,36 @@ export function CookiePolicy() {
           </Card>
           <Card className="p-6">
             <div dir={RTL.has(lang) ? 'rtl' : 'ltr'}>
-            {!ready ? (
-              <div className="py-10 text-center text-xs text-muted">
-                No {lang} version yet. Use Translate with AI to create one.
-              </div>
-            ) : (
-              <>
-                <h3 className="text-base font-semibold" style={{ color: draft.heading }}>{t.title}</h3>
-                <p className="mt-2 text-xs text-head">{t.intro.replace('{site}', site)}</p>
-                <h4 className="mt-4 text-[13px] font-semibold" style={{ color: draft.heading }}>{t.what}</h4>
-                <p className="mt-1 text-xs text-head">{t.whatBody}</p>
-                {cats.map((c) => (
-                  <div key={c} className="mt-4">
-                    <h4 className="text-[13px] font-semibold" style={{ color: draft.heading }}>{t.cats[c][0]}</h4>
-                    <p className="mt-1 mb-2 text-xs text-muted">{t.cats[c][1]}</p>
-                    <Table head={[lang === 'en' ? draft.tableLabel || t.cols[0] : t.cols[0], t.cols[1], t.cols[2], t.cols[3]]}>
-                      {cookies.filter((k) => k.category === c).map((k) => (
-                        <tr key={k.id}>
-                          <td className="font-mono text-[11px]">{k.name}</td>
-                          <td>{k.provider}</td>
-                          <td>{k.purpose}</td>
-                          <td>{k.duration}</td>
-                        </tr>
-                      ))}
-                    </Table>
-                  </div>
-                ))}
-                <h4 className="mt-4 text-[13px] font-semibold" style={{ color: draft.heading }}>{t.manage}</h4>
-                <p className="mt-1 text-xs text-head">{t.manageBody}</p>
-              </>
-            )}
+              {!ready ? (
+                <div className="py-10 text-center text-xs text-muted">
+                  No {lang} version yet. Use Translate with AI to create one.
+                </div>
+              ) : (
+                <>
+                  <h3 className="text-base font-semibold" style={{ color: draft.heading }}>{t.title}</h3>
+                  <p className="mt-2 text-xs text-head">{t.intro.replace('{site}', site)}</p>
+                  <h4 className="mt-4 text-[13px] font-semibold" style={{ color: draft.heading }}>{t.what}</h4>
+                  <p className="mt-1 text-xs text-head">{t.whatBody}</p>
+                  {cats.map((c) => (
+                    <div key={c} className="mt-4">
+                      <h4 className="text-[13px] font-semibold" style={{ color: draft.heading }}>{t.cats[c][0]}</h4>
+                      <p className="mt-1 mb-2 text-xs text-muted">{t.cats[c][1]}</p>
+                      <Table head={[lang === 'en' ? draft.tableLabel || t.cols[0] : t.cols[0], t.cols[1], t.cols[2], t.cols[3]]}>
+                        {cookies.filter((k) => k.category === c).map((k) => (
+                          <tr key={k.id}>
+                            <td className="font-mono text-[11px]">{k.name}</td>
+                            <td>{k.provider}</td>
+                            <td>{k.purpose}</td>
+                            <td>{k.duration}</td>
+                          </tr>
+                        ))}
+                      </Table>
+                    </div>
+                  ))}
+                  <h4 className="mt-4 text-[13px] font-semibold" style={{ color: draft.heading }}>{t.manage}</h4>
+                  <p className="mt-1 text-xs text-head">{t.manageBody}</p>
+                </>
+              )}
             </div>
           </Card>
         </div>
@@ -657,6 +675,7 @@ export function CookiePolicy() {
           <div className="flex gap-2">
             <Button
               variant="cookie"
+              data-action="cookie.policy.saveOwn"
               disabled={!dirty}
               onClick={() => {
                 if (!/^https:\/\/\S+\.\S+/.test(draft.url)) return toast.error('Check the address', 'Use a full https:// web address.');
@@ -667,7 +686,7 @@ export function CookiePolicy() {
               Save
             </Button>
             {saved.url && (
-              <Button variant="outline" onClick={() => window.open(saved.url, '_blank', 'noopener')}>
+              <Button variant="outline" data-action="cookie.policy.openOwn" onClick={() => window.open(saved.url, '_blank', 'noopener')}>
                 Open
               </Button>
             )}
@@ -691,19 +710,19 @@ export function CookieLedger() {
         title="Consent Ledger"
         actions={
           <>
-            <Button variant="outline" onClick={() => exportCsv('consent-ledger.csv', [['Receipt', 'Event type', 'Decision', 'Domain', 'Time'], ...rows.map((l) => [l.id, l.eventType, l.decision, l.domain, l.at])])}>
+            <Button variant="outline" data-action="cookie.ledger.export" onClick={() => withApproval({ actionId: 'cookie.ledger.export', kind: 'export', target: 'cookie-ledger:csv', title: 'Export consent ledger CSV', changes: [], action: { kind: 'pass.grant' } }, () => exportCsv('consent-ledger.csv', [['Receipt', 'Event type', 'Decision', 'Domain', 'Time'], ...rows.map((l) => [l.id, l.eventType, l.decision, l.domain, l.at])]), 'export consent ledger')}>
               <Download size={13} /> CSV
             </Button>
-            <Button variant="outline" onClick={() => exportJson('consent-ledger.json', rows)}>
+            <Button variant="outline" data-action="cookie.ledger.export" onClick={() => withApproval({ actionId: 'cookie.ledger.export', kind: 'export', target: 'cookie-ledger:json', title: 'Export consent ledger JSON', changes: [], action: { kind: 'pass.grant' } }, () => exportJson('consent-ledger.json', rows), 'export consent ledger')}>
               <Download size={13} /> JSON
             </Button>
           </>
         }
       />
       <div className="mb-3 flex flex-wrap gap-2 items-center">
-        <FilterSelect label="Event type" options={['Initial decision', 'Update', 'Withdrawal', 'Expiry']} value={type} onChange={setType} />
-        <FilterSelect label="Decision" options={['Accept all', 'Reject all', 'Custom']} value={decision} onChange={setDecision} />
-        <FilterSelect label="Domain" options={COOKIE_DOMAINS} value={dom} onChange={setDom} />
+        <FilterSelect data-action="cookie.ledger.filterEventType" label="Event type" options={['Initial decision', 'Update', 'Withdrawal', 'Expiry']} value={type} onChange={setType} />
+        <FilterSelect data-action="cookie.ledger.filterDecision" label="Decision" options={['Accept all', 'Reject all', 'Custom']} value={decision} onChange={setDecision} />
+        <FilterSelect data-action="cookie.ledger.filterDomain" label="Domain" options={COOKIE_DOMAINS} value={dom} onChange={setDom} />
         <Input type="date" className="w-40" />
       </div>
       <Table head={['Receipt', 'Event type', 'Decision', 'Domain', 'Date']}>
@@ -741,6 +760,7 @@ export function CookieIntegrations() {
           <code className="flex-1 break-all">{snippet}</code>
           <button
             aria-label="Copy"
+            data-action="cookie.integrations.copySnippet"
             className="text-white/60 hover:text-white"
             onClick={() => {
               navigator.clipboard?.writeText(snippet);
@@ -760,7 +780,7 @@ export function CookieIntegrations() {
             <div className="text-[13px] font-semibold text-head">{t as string}</div>
             <div className="text-xs text-muted">{d as string}</div>
           </div>
-          <button onClick={() => (set as (v: boolean) => void)(!on)} className={clsx('relative h-5 w-9 rounded-full transition-colors', on ? 'bg-cookie' : 'bg-line')} aria-label={`Toggle ${t}`}>
+          <button data-action="cookie.integrations.toggleTag" onClick={() => (set as (v: boolean) => void)(!on)} className={clsx('relative h-5 w-9 rounded-full transition-colors', on ? 'bg-cookie' : 'bg-line')} aria-label={`Toggle ${t}`}>
             <span className={clsx('absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all', on ? 'left-[18px]' : 'left-0.5')} />
           </button>
         </Card>
@@ -784,6 +804,7 @@ export function CookieReleases() {
     const publish = { kind: 'list.update' as const, list: 'releases' as const, id: r.id, patch: { status: 'Published', at: new Date().toISOString() } };
     withApproval(
       {
+        actionId: 'cookie.releases.release.publish',
         taskId: RELEASE_TASK, target: `release:${r.id}`, title: `Publish cookie banner ${r.version}`,
         changes: [{ label: r.version, from: r.status, to: 'Published' }, ...(live ? [{ label: live.version, from: 'Published', to: 'Archived' }] : [])],
         action: live ? { kind: 'batch', actions: [{ kind: 'list.update', list: 'releases', id: live.id, patch: { status: 'Archived' } }, publish] } : publish,
@@ -815,7 +836,7 @@ export function CookieReleases() {
             <td>{fmtDate(r.at)}</td>
             <td className="text-right">
               {(r.status === 'Draft' || (r.status === 'In Review' && mode !== 'submit')) && (
-                <Button size="sm" variant="cookie" onClick={() => release(r)}>
+                <Button size="sm" variant="cookie" data-action="cookie.releases.release.publish" onClick={() => release(r)}>
                   {mode === 'submit' ? 'Submit for review' : 'Approve and publish'}
                 </Button>
               )}
@@ -856,6 +877,7 @@ export function CookieDomains() {
         actions={
           <Button
             variant="cookie"
+            data-action="cookie.domains.domain.add"
             disabled={adding}
             onClick={() => {
               setAdding(true);
@@ -889,12 +911,12 @@ export function CookieDomains() {
           <Button variant="outline" className="h-9" onClick={() => setAdding(false)}>
             Cancel
           </Button>
-          <Button variant="cookie" className="h-9" onClick={add}>
+          <Button variant="cookie" className="h-9" data-action="cookie.domains.domain.add" onClick={() => withApproval({ actionId: 'cookie.domains.domain.add', kind: 'data', target: 'cookie-domain:add', title: 'Add cookie domain', changes: [], action: { kind: 'pass.grant' } }, add, 'add cookie domain')}>
             Add
           </Button>
         </Card>
       )}
-<Table head={['Domain', 'Verification', 'Environment', 'Banner', 'Last updated', 'Actions']}>
+      <Table head={['Domain', 'Verification', 'Environment', 'Banner', 'Last updated', 'Actions']}>
         {rows.map((d) => (
           <tr key={d.domain}>
             <td className="font-medium text-head">
@@ -909,10 +931,10 @@ export function CookieDomains() {
             <td>{fmtDate(d.updatedAt)}</td>
             <td>
               <div className="flex gap-1.5">
-                <Button size="sm" variant="outline" disabled={d.verification === 'Verified'} onClick={() => setVerifying(d.domain)}>
+                <Button size="sm" variant="outline" data-action="cookie.domains.domain.openVerify" disabled={d.verification === 'Verified'} onClick={() => setVerifying(d.domain)}>
                   Verify
                 </Button>
-                <Button size="sm" variant="outline" onClick={() => setConfig(d)}>
+                <Button size="sm" variant="outline" data-action="cookie.domains.domain.openConfig" onClick={() => setConfig(d)}>
                   <Settings2 size={12} /> Open configuration
                 </Button>
               </div>
@@ -931,11 +953,18 @@ export function CookieDomains() {
             </Button>
             <Button
               variant="cookie"
-              onClick={() => {
-                setRows(rows.map((x) => (x.domain === verifying ? { ...x, verification: 'Verified', updatedAt: new Date().toISOString() } : x)));
-                toast.success('Domain verified', `${verifying} can now serve the published banner.`);
-                setVerifying(null);
-              }}
+              data-action="cookie.domains.domain.verify"
+              onClick={() =>
+                withApproval(
+                  { actionId: 'cookie.domains.domain.verify', kind: 'data', target: `cookie-verify:${verifying}`, title: `Verify domain ${verifying}`, changes: [], action: { kind: 'pass.grant' } },
+                  () => {
+                    setRows(rows.map((x) => (x.domain === verifying ? { ...x, verification: 'Verified', updatedAt: new Date().toISOString() } : x)));
+                    toast.success('Domain verified', `${verifying} can now serve the published banner.`);
+                    setVerifying(null);
+                  },
+                  'verify domain',
+                )
+              }
             >
               I have added the record
             </Button>
@@ -948,7 +977,7 @@ export function CookieDomains() {
           <div>Host: _dutro.{verifying}</div>
           <div className="flex items-center justify-between gap-2">
             <span>Value: {verifying && token(verifying)}</span>
-            <IconButton aria-label="Copy value" onClick={() => void navigator.clipboard.writeText(token(verifying!)).then(() => toast.success('Copied'))}>
+            <IconButton aria-label="Copy value" data-action="cookie.domains.domain.copyToken" onClick={() => void navigator.clipboard.writeText(token(verifying!)).then(() => toast.success('Copied'))}>
               <Copy size={12} />
             </IconButton>
           </div>
@@ -971,12 +1000,13 @@ export function CookieDomains() {
               <div className="mb-1 text-[11px] font-semibold text-head">Install snippet</div>
               <p className="mb-2 text-[11px] text-muted">Paste this as the first script in the page's &lt;head&gt;.</p>
               <pre className="overflow-x-auto rounded-sm bg-soft p-3 font-mono text-[10.5px] text-head">{snippet(config.domain)}</pre>
-              <Button size="sm" variant="outline" className="mt-2" onClick={() => void navigator.clipboard.writeText(snippet(config.domain)).then(() => toast.success('Snippet copied'))}>
+              <Button size="sm" variant="outline" data-action="cookie.domains.domain.copySnippet" className="mt-2" onClick={() => void navigator.clipboard.writeText(snippet(config.domain)).then(() => toast.success('Snippet copied'))}>
                 <Copy size={12} /> Copy snippet
               </Button>
             </div>
             <Button
               variant="cookie"
+              data-action="cookie.domains.domain.saveConfig"
               onClick={() => {
                 setRows(rows.map((x) => (x.domain === config.domain ? { ...config, updatedAt: new Date().toISOString() } : x)));
                 toast.success('Configuration saved', config.domain);

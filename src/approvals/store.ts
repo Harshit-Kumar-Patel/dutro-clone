@@ -1,13 +1,17 @@
 import { create } from 'zustand';
+import { logActivity } from './activity';
 import { persist } from 'zustand/middleware';
 import { ROLE_LABELS, ROLE_RANK, type Role } from '../auth/permissions';
 import { DEMO_USERS, roleForUser } from '../mock/users';
 import { useAuth } from '../auth/useAuth';
 import { useApp, type ListKey } from '../store/app';
+import { useConsent } from '../store/consent';
 import type { Company } from '../mock/companies';
 import type { BusinessProcess } from '../mock/records';
 import { uid } from '../lib/util';
 import { APPROVAL_RULES } from './rules.generated';
+import { actionById, actionBySeedTask } from './actions';
+import { ruleFor, usePolicy, type ActionKind, type ApprovalStyle } from './policy';
 
 /**
  * What happens to the data once a request is finally approved. Plain data, so it survives a reload.
@@ -22,7 +26,9 @@ export type ApplyAction =
   | { kind: 'list.set'; list: ListKey; items: ({ id: string } & Record<string, unknown>)[] }
   | { kind: 'process.update'; id: string; patch: Partial<BusinessProcess> }
   | { kind: 'process.delete'; id: string }
-  | { kind: 'batch'; actions: ApplyAction[] };
+  | { kind: 'batch'; actions: ApplyAction[] }
+  | { kind: 'consent.apply'; fn: string; args: unknown[] }
+  | { kind: 'pass.grant' };
 
 export interface Change {
   label: string;
@@ -53,6 +59,10 @@ export interface ApprovalRequest {
   screen: string;
   l1: Role;
   l2: Role | null;
+  actionId?: string;
+  actionKind?: ActionKind;
+  chain?: Role[];
+  style?: ApprovalStyle;
   companyId: string;
   /** What the request is about, e.g. "gap:GAP-002"; used to show "Pending approval" on that record. */
   target: string;
@@ -64,35 +74,45 @@ export interface ApprovalRequest {
   submittedBy: string;
   submitterRole: Actor;
   submitterName?: string;
-  level: 1 | 2;
+  submitterNote?: string;
+  routePath?: string;
+  level: number;
   status: ApprovalStatus;
   createdAt: string;
   history: HistoryEntry[];
 }
 
 export interface SubmitInput {
-  taskId: string;
+  actionId?: string;
+  kind?: ActionKind;
+  taskId?: string;
   target: string;
   title: string;
   changes: Change[];
   action: ApplyAction;
   revert?: ApplyAction;
+  submitterNote?: string;
+  routePath?: string;
 }
 
 /** The role that has to act on a pending request right now. */
-export const currentApprover = (r: ApprovalRequest): Role => (r.level === 2 && r.l2 ? r.l2 : r.l1);
+export const currentApprover = (r: ApprovalRequest): Role => {
+  if (r.chain?.length) return r.chain[r.level - 1] ?? r.l1;
+  return r.level === 2 && r.l2 ? r.l2 : r.l1;
+};
 
 export function canDecide(r: ApprovalRequest, role: Role | null): boolean {
   return r.status === 'Pending' && role === currentApprover(r);
 }
 
 /**
- * Who may comment on a request without deciding it: the approvers on its route (Level 1 and Level 2),
+ * Who may comment on a request without deciding it: the approvers on its route (Level 1..N),
  * anyone ranked at or above Level 1 (e.g. DPO, Program Owner, Enterprise Admin), and the submitter, to reply.
  */
 export function canComment(r: ApprovalRequest, role: Role | null, userId: string | null): boolean {
   if (r.submittedBy === userId) return true;
   if (!role) return false;
+  if (r.chain?.length) return r.chain.includes(role) || ROLE_RANK[role] >= ROLE_RANK[r.chain[0]!];
   return role === r.l1 || role === r.l2 || ROLE_RANK[role] >= ROLE_RANK[r.l1];
 }
 
@@ -179,6 +199,11 @@ export function applyAction(a: ApplyAction): void {
     case 'batch':
       a.actions.forEach(applyAction);
       return;
+    case 'consent.apply':
+      useConsent.getState().applyConsentAction(a.fn, a.args);
+      return;
+    case 'pass.grant':
+      return;
   }
 }
 
@@ -209,15 +234,41 @@ function notify(userId: string, variant: 'success' | 'info' | 'error', title: st
 }
 
 function build(input: SubmitInput, who: { userId: string; role: Actor; name?: string }): ApprovalRequest | null {
-  const rule = APPROVAL_RULES.find((r) => r.id === input.taskId);
-  if (!rule) return null;
+  const actionDef = input.actionId ? actionById(input.actionId) : input.taskId ? actionBySeedTask(input.taskId) : undefined;
+  const seedId = input.taskId ?? actionDef?.seedTask;
+  const seed = seedId ? APPROVAL_RULES.find((r) => r.id === seedId) : undefined;
+  const policyRule = actionDef ? ruleFor(actionDef.id) : null;
+
+  let chain: Role[] | undefined;
+  let style: ApprovalStyle | undefined;
+  let l1: Role;
+  let l2: Role | null;
+
+  if (policyRule && policyRule.approval && policyRule.chain.length > 0) {
+    chain = [...policyRule.chain];
+    style = policyRule.style;
+    l1 = chain[0]!;
+    l2 = chain[1] ?? null;
+  } else if (seed) {
+    chain = seed.l2 && seed.l2 !== seed.l1 ? [seed.l1, seed.l2] : [seed.l1];
+    style = 'any-level-can-finish';
+    l1 = seed.l1;
+    l2 = seed.l2;
+  } else {
+    return null;
+  }
+
   return {
     id: uid('apr'),
-    taskId: rule.id,
-    task: rule.task,
-    screen: rule.screen,
-    l1: rule.l1,
-    l2: rule.l2,
+    taskId: seedId ?? actionDef?.id ?? '',
+    task: seed?.task ?? actionDef?.label ?? input.title,
+    screen: seed?.screen ?? actionDef?.screen ?? '',
+    l1,
+    l2,
+    actionId: actionDef?.id ?? input.actionId,
+    actionKind: input.kind ?? actionDef?.kind,
+    chain,
+    style,
     companyId: useApp.getState().lastCompanyId,
     target: input.target,
     title: input.title,
@@ -227,6 +278,8 @@ function build(input: SubmitInput, who: { userId: string; role: Actor; name?: st
     submittedBy: who.userId,
     submitterRole: who.role,
     submitterName: who.name,
+    ...(input.submitterNote?.trim() ? { submitterNote: input.submitterNote.trim() } : {}),
+    ...(input.routePath ? { routePath: input.routePath } : {}),
     level: 1,
     status: 'Pending',
     createdAt: now(),
@@ -264,10 +317,33 @@ export const useApprovals = create<ApprovalState>()(
           const r = get().requests.find((x) => x.id === id);
           const h = entry('Approved', comment);
           if (!r || !h || !canDecide(r, h.role)) return;
-          applyAction(r.action);
-          recordEvidenceDecision(r, 'Verified', h);
+          const chain = r.chain?.length ? r.chain : r.l2 ? [r.l1, r.l2] : [r.l1];
+          const style = r.style ?? 'any-level-can-finish';
+          if (style === 'every-level-must-approve' && r.level < chain.length) {
+            update(id, (x) => ({ ...x, level: x.level + 1, history: [...x.history, h] }));
+            return;
+          }
+          if (r.action.kind === 'pass.grant') {
+            if (r.actionId) {
+              usePolicy.getState().grantPass({
+                actionId: r.actionId,
+                userId: r.submittedBy,
+                target: r.target,
+                requestId: r.id,
+              });
+            }
+          } else {
+            applyAction(r.action);
+            recordEvidenceDecision(r, 'Verified', h);
+          }
           update(id, (x) => ({ ...x, status: 'Approved', history: [...x.history, h] }));
-          notify(r.submittedBy, 'success', 'Request approved', `${r.title} is now live.`);
+          notify(
+            r.submittedBy,
+            'success',
+            'Request approved',
+            r.action.kind === 'pass.grant' ? `${r.title} is approved to run once.` : `${r.title} is now live.`,
+          );
+          logActivity(r.taskId, (n) => `${n} approved “${r.title}”`);
         },
 
         reject: (id, comment) => {
@@ -278,13 +354,15 @@ export const useApprovals = create<ApprovalState>()(
           recordEvidenceDecision(r, 'Changes requested', h);
           update(id, (x) => ({ ...x, status: 'Rejected', history: [...x.history, h] }));
           notify(r.submittedBy, 'error', 'Request rejected', `${r.title}: ${comment.trim()}`);
+          logActivity(r.taskId, (n) => `${n} rejected “${r.title}”`, 'Rejected');
         },
 
         escalate: (id, comment) => {
           const r = get().requests.find((x) => x.id === id);
           const h = entry('Escalated', comment);
-          if (!r || !h || !canDecide(r, h.role) || r.level !== 1 || !r.l2) return;
-          update(id, (x) => ({ ...x, level: 2, history: [...x.history, h] }));
+          const chain = r?.chain?.length ? r.chain : r?.l2 ? [r.l1, r.l2] : r ? [r.l1] : [];
+          if (!r || !h || !canDecide(r, h.role) || r.level >= chain.length || r.style === 'every-level-must-approve') return;
+          update(id, (x) => ({ ...x, level: x.level + 1, history: [...x.history, h] }));
         },
 
         withdraw: (id) => {

@@ -3,6 +3,20 @@ import clsx from 'clsx';
 import { ROLE_LABELS } from '../auth/permissions';
 import { useAuth } from '../auth/useAuth';
 import { canDecide, currentApprover, useLastRejection, useReviewUi, usePendingFor } from './store';
+import { formatRuleText, ruleFor, usePolicy } from './policy';
+import { submitterName } from './ReviewDrawer';
+
+export function PassBadge({ actionId, target }: { actionId: string; target?: string }) {
+  const userId = useAuth((s) => s.userId);
+  const passes = usePolicy((s) => s.passes);
+  const has = !!userId && passes.some((p) => !p.usedAt && p.actionId === actionId && p.userId === userId && (!target || !p.target || p.target === target));
+  if (!has) return null;
+  return (
+    <span className="inline-flex items-center rounded-sm bg-ok/15 px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap text-ok">
+      Approved: run once
+    </span>
+  );
+}
 
 /**
  * Shown next to a record that has a change waiting.
@@ -13,6 +27,8 @@ export function PendingBadge({ target, className }: { target: string; className?
   const rejected = useLastRejection(target);
   const role = useAuth((s) => s.role);
   const open = useReviewUi((s) => s.open);
+  const saved = usePolicy((s) => s.saved);
+  void saved;
   if (!req && rejected) {
     const note = [...rejected.history].reverse().find((h) => h.action === 'Rejected')?.comment;
     return (
@@ -31,6 +47,15 @@ export function PendingBadge({ target, className }: { target: string; className?
   }
   if (!req) return null;
   const mine = canDecide(req, role);
+  const chain = req.chain?.length ? req.chain : req.l2 ? [req.l1, req.l2] : [req.l1];
+  const customBadge = req.actionId ? ruleFor(req.actionId).texts?.pendingBadge : undefined;
+  const pendingText = formatRuleText(customBadge, 'Pending approval · {approverRole}', {
+    actionId: req.actionId,
+    actionLabel: req.task,
+    chain,
+    level: req.level,
+    submitterName: submitterName(req),
+  });
   return (
     <button
       type="button"
@@ -50,7 +75,7 @@ export function PendingBadge({ target, className }: { target: string; className?
         </>
       ) : (
         <>
-          <Clock size={10} /> Pending approval · {ROLE_LABELS[currentApprover(req)]}
+          <Clock size={10} /> {pendingText}
         </>
       )}
     </button>

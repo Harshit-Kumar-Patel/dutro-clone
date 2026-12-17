@@ -23,7 +23,7 @@ export function CompaniesPage() {
       <h2 className="text-lg font-bold text-head">Welcome back, {role === 'dpo' ? 'DPO' : user.name.split(' ')[0]}</h2>
       <p className="mt-1 mb-5 text-xs text-muted">Choose a company to open its workspace.</p>
       <div className="mb-3 flex items-center justify-between gap-3">
-        <SearchInput placeholder="Search companies..." value={q} onChange={(e) => setQ(e.target.value)} className="w-72" />
+        <SearchInput data-action="company.companies.search" placeholder="Search companies..." value={q} onChange={(e) => setQ(e.target.value)} className="w-72" />
         <Count shown={rows.length} total={mine.length} noun={mine.length === 1 ? 'company' : 'companies'} />
       </div>
       <Table head={['Company', 'Your role', 'Actions']}>
@@ -39,6 +39,7 @@ export function CompaniesPage() {
               <Button
                 size="sm"
                 variant="outline"
+                data-action="company.companies.open"
                 onClick={() => {
                   setCompany(c.id);
                   nav(`/c/${c.id}/profile`);

@@ -1,65 +1,60 @@
-import { DEPARTMENTS } from './companies';
-import { pick, rng } from '../lib/util';
+import { FRAMEWORK_LAWS, FRAMEWORK_ROWS } from './frameworkData';
 
 export type ControlStatus = 'Compliant' | 'Partially Compliant' | 'Non-Compliant' | 'Not Started';
 
 export interface Control {
-  id: string; // e.g. 1.2.1
+  /** Reference, e.g. 1.1.1 */
+  id: string;
+  /** Business requirement */
   title: string;
   category: string;
+  /** Numbered sub-category, e.g. "1.1 Organizational structure for data protection" */
   subCategory: string;
-  framework: string;
+  /** Mapped regulations */
+  laws: string[];
   status: ControlStatus;
   departments: string[];
   updatedAt: string;
+  applicability?: string;
   /** False when the control was marked out of scope. Missing means in scope. */
   inScope?: boolean;
 }
 
-export const CATEGORIES: [string, number][] = [
-  ['Governance, Accountability & DPO', 5],
-  ['Retention & Deletion', 5],
-  ['Security Safeguards', 14],
-  ['Breach Management', 6],
-  ['Vendor & Third-Party Management', 6],
-  ['Data Sharing & Disclosures', 5],
-  ['Cross-Border Transfers', 2],
-  ['DPIA / Risk Assessment', 5],
-  ['Special / Sensitive Data', 8],
-  ["Children's Data", 7],
-  ['Policies & Procedures', 12],
-  ['Cookies', 10],
-  ['Behavioural & Online Tracking', 9],
-  ['AI/ML & Automated Decision-Making', 11],
-  ['Surveillance & Workplace Monitoring', 6],
-  ['Data Subject Rights', 11],
-];
+const SEEDED = '2026-11-25T10:30:00.000Z';
 
-export const SUB_CATEGORIES = ['Policy', 'Process', 'Technical', 'Documentation'] as const;
-export const FRAMEWORKS = ['EU GDPR 2016', 'California CCPA 2018', 'India DPDP 2023', 'UK GDPR 2021'] as const;
+export const CONTROLS: Control[] = FRAMEWORK_ROWS.map(([category, subNo, subName, id, title, status, applicability, laws, departments]) => ({
+  id,
+  title,
+  category,
+  subCategory: `${subNo} ${subName}`,
+  laws,
+  status: status as ControlStatus,
+  departments,
+  applicability,
+  updatedAt: SEEDED,
+}));
+
+/** [category, number of controls] in framework order. */
+export const CATEGORIES: [string, number][] = [...new Set(CONTROLS.map((c) => c.category))].map((c) => [c, CONTROLS.filter((x) => x.category === c).length]);
+export const SUB_CATEGORIES: string[] = [...new Set(CONTROLS.map((c) => c.subCategory))];
+export const FRAMEWORKS = FRAMEWORK_LAWS;
 export const CONTROL_STATUSES: ControlStatus[] = ['Compliant', 'Partially Compliant', 'Non-Compliant', 'Not Started'];
 
-const VERBS = ['Maintain', 'Document', 'Review', 'Implement', 'Assess', 'Approve', 'Monitor', 'Define'];
-const OBJECTS = ['a register of', 'a procedure for', 'controls over', 'periodic testing of', 'owner sign-off for', 'evidence of'];
+/** Number of a category in framework order, from its first control (e.g. 12 for Cookies). */
+export const categoryNo = (category: string, controls: Control[] = CONTROLS) => {
+  const first = controls.find((c) => c.category === category);
+  return first ? Number(first.id.split('.')[0]) : CATEGORIES.findIndex(([c]) => c === category) + 1 || CATEGORIES.length + 1;
+};
 
-const r = rng(7);
-export const CONTROLS: Control[] = CATEGORIES.flatMap(([category, count], ci) =>
-  Array.from({ length: count }, (_, i) => {
-    const roll = r();
-    const status: ControlStatus = roll < 0.16 ? 'Compliant' : roll < 0.28 ? 'Partially Compliant' : roll < 0.34 ? 'Non-Compliant' : 'Not Started';
-    const sub = Math.floor(i / 3) + 1;
-    return {
-      id: `${ci + 1}.${sub}.${(i % 3) + 1}`,
-      title: `${pick(r, VERBS)} ${pick(r, OBJECTS)} ${category.split(/[,&/]/)[0]!.trim().toLowerCase()} (${i + 1})`,
-      category,
-      subCategory: SUB_CATEGORIES[i % SUB_CATEGORIES.length]!,
-      framework: FRAMEWORKS[(ci + i) % FRAMEWORKS.length]!,
-      status,
-      departments: r() < 0.4 ? [pick(r, DEPARTMENTS).id] : [],
-      updatedAt: new Date(Date.UTC(2026, 10, 1 + Math.floor(r() * 37))).toISOString(),
-    };
-  }),
-);
+/** Sort controls by their dotted reference (1.2.1 before 1.10.1). */
+export const byRef = (a: { id: string }, b: { id: string }) => {
+  const x = a.id.split('.').map(Number);
+  const y = b.id.split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
+  return 0;
+};
+
+export const lawLabel = (laws: string[]) => (laws.length === 1 ? laws[0]! : `${laws.length} law mappings`);
 
 export const statusColor: Record<ControlStatus, string> = {
   Compliant: 'text-ok',

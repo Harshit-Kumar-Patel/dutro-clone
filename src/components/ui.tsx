@@ -168,13 +168,15 @@ export interface TabDef<K extends string> {
   label: string;
   icon?: ReactNode;
   count?: number;
+  actionId?: string;
 }
-export function Tabs<K extends string>({ tabs, value, onChange, className }: { tabs: TabDef<K>[]; value: K; onChange: (k: K) => void; className?: string }) {
+export function Tabs<K extends string>({ tabs, value, onChange, className, actionId }: { tabs: TabDef<K>[]; value: K; onChange: (k: K) => void; className?: string; actionId?: string }) {
   return (
     <div className={clsx('flex gap-5 overflow-x-auto border-b border-hair', className)}>
       {tabs.map((t) => (
         <button
           key={t.key}
+          data-action={t.actionId ?? actionId}
           onClick={() => onChange(t.key)}
           className={clsx(
             '-mb-px flex items-center gap-1.5 border-b-2 py-2.5 text-xs font-medium whitespace-nowrap',
@@ -190,12 +192,13 @@ export function Tabs<K extends string>({ tabs, value, onChange, className }: { t
   );
 }
 
-export function Segmented<K extends string>({ options, value, onChange, accent = 'primary' }: { options: { key: K; label: string }[]; value: K; onChange: (k: K) => void; accent?: 'primary' | 'cookie' }) {
+export function Segmented<K extends string>({ options, value, onChange, accent = 'primary', actionId }: { options: { key: K; label: string; actionId?: string }[]; value: K; onChange: (k: K) => void; accent?: 'primary' | 'cookie'; actionId?: string }) {
   return (
     <div className="inline-flex rounded-sm border border-hair bg-card p-0.5">
       {options.map((o) => (
         <button
           key={o.key}
+          data-action={o.actionId ?? actionId}
           onClick={() => onChange(o.key)}
           className={clsx(
             'rounded-[3px] px-4 py-1.5 text-xs font-medium',
@@ -346,7 +349,7 @@ export function Modal({ open, title, onClose, children, footer, width = 480 }: {
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-40 grid place-items-center bg-black/30 p-4" onMouseDown={onClose}>
-      <div className="max-h-[90vh] w-full overflow-auto rounded-sm border border-hair bg-card shadow-xl" style={{ maxWidth: width }} onMouseDown={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-label={title} className="max-h-[90vh] w-full overflow-auto rounded-sm border border-hair bg-card shadow-xl" style={{ maxWidth: width }} onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-hair px-5 py-3">
           <h3 className="text-sm font-semibold text-head">{title}</h3>
           <IconButton onClick={onClose} aria-label="Close">
@@ -378,6 +381,12 @@ export interface FormField {
   showIf?: (values: Record<string, string>) => boolean;
   /** For type 'file': accepted extensions, e.g. ".pdf,.docx". */
   accept?: string;
+  /** Show the options as side-by-side buttons instead of a dropdown. */
+  segmented?: boolean;
+  /** For multi: typed values that aren't in the list can be added with Enter. */
+  creatable?: boolean;
+  /** For multi: placeholder once at least one value is picked. */
+  morePlaceholder?: string;
 }
 
 /**
@@ -424,9 +433,17 @@ export function FilePick({ value, accept, placeholder = 'Choose file', onChange 
 }
 
 /** A select that collects several values as removable chips. Values are comma-separated. */
-export function MultiPick({ value, options, placeholder = 'Add another…', onChange }: { value: string; options: readonly string[]; placeholder?: string; onChange: (v: string) => void }) {
+export function MultiPick({ value, options, placeholder = 'Add another…', morePlaceholder, creatable, onChange }: { value: string; options: readonly string[]; placeholder?: string; morePlaceholder?: string; creatable?: boolean; onChange: (v: string) => void }) {
   const picked = value ? value.split(',').map((x) => x.trim()).filter(Boolean) : [];
-  const rest = options.filter((o) => !picked.includes(o));
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState(false);
+  const rest = options.filter((o) => !picked.includes(o) && o.toLowerCase().includes(q.trim().toLowerCase()));
+  const add = (v: string) => {
+    const t = v.trim().replace(/,/g, ' ');
+    if (!t || picked.includes(t)) return;
+    onChange([...picked, t].join(', '));
+    setQ('');
+  };
   return (
     <div className="space-y-1.5">
       {picked.length > 0 && (
@@ -441,21 +458,52 @@ export function MultiPick({ value, options, placeholder = 'Add another…', onCh
           ))}
         </div>
       )}
-      <Select value="" onChange={(e) => e.target.value && onChange([...picked, e.target.value].join(', '))}>
-        <option value="">{placeholder}</option>
-        {rest.map((o) => (
-          <option key={o}>{o}</option>
-        ))}
-      </Select>
+      <div className="relative">
+        <Input
+          value={q}
+          placeholder={picked.length && morePlaceholder ? morePlaceholder : placeholder}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setTimeout(() => setOpen(false), 150)}
+          onChange={(e) => { setQ(e.target.value); setOpen(true); }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              if (rest[0] && (!creatable || rest[0].toLowerCase() === q.trim().toLowerCase() || !q.trim())) add(rest[0]);
+              else if (creatable) add(q);
+              else if (rest[0]) add(rest[0]);
+            }
+            if (e.key === 'Backspace' && !q && picked.length) onChange(picked.slice(0, -1).join(', '));
+          }}
+        />
+        {open && (rest.length > 0 || (creatable && q.trim())) && (
+          <div role="listbox" className="absolute z-30 mt-1 max-h-52 w-full overflow-auto rounded-sm border border-line bg-card py-1 shadow-lg">
+            {rest.map((o) => (
+              <button type="button" role="option" key={o} onMouseDown={(e) => { e.preventDefault(); add(o); }} className="block w-full px-2.5 py-1.5 text-left text-xs text-head hover:bg-soft">
+                {o}
+              </button>
+            ))}
+            {creatable && q.trim() && !options.some((o) => o.toLowerCase() === q.trim().toLowerCase()) && (
+              <button type="button" role="option" onMouseDown={(e) => { e.preventDefault(); add(q); }} className="block w-full px-2.5 py-1.5 text-left text-xs text-primary hover:bg-soft">
+                Add “{q.trim()}”
+              </button>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
+}
+
+/** A form row: a <label> for single inputs, a plain block for groups of buttons (so clicking the label text picks nothing). */
+function FieldWrap({ plain, children }: { plain: boolean; children: ReactNode }) {
+  return plain ? <div className="block space-y-1">{children}</div> : <label className="block space-y-1">{children}</label>;
 }
 
 /**
  * Simple form modal: one input per field, values keyed by field name.
  * Required fields get an asterisk; a required select starts empty with its placeholder.
  */
-export function FormModal({ open, title, description, fields, initial, submitLabel = 'Save', onClose, onSubmit, validate }: {
+export function FormModal({ open, title, description, fields, initial, submitLabel = 'Save', actionId, onClose, onSubmit, validate }: {
   open: boolean;
   title: string;
   /** Grey line under the title. */
@@ -463,6 +511,7 @@ export function FormModal({ open, title, description, fields, initial, submitLab
   fields: FormField[];
   initial?: Record<string, string>;
   submitLabel?: string;
+  actionId?: string;
   onClose: () => void;
   onSubmit: (values: Record<string, string>) => void;
   /** Extra checks; return an error message per field key. */
@@ -501,13 +550,13 @@ export function FormModal({ open, title, description, fields, initial, submitLab
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={submit}>{submitLabel}</Button>
+          <Button data-action={actionId} onClick={submit}>{submitLabel}</Button>
         </>
       }
     >
       {description && <p className="-mt-2 text-xs text-muted">{description}</p>}
       {fields.filter((f) => !f.showIf || f.showIf(values)).map((f) => (
-        <label key={f.key} className="block space-y-1">
+        <FieldWrap key={f.key} plain={!!(f.segmented || f.multi)}>
           {f.section && <span className="block pt-1 text-[10px] font-semibold tracking-wider text-muted uppercase">{f.section}</span>}
           <span className="text-[11px] font-semibold text-head">
             {f.label}
@@ -516,10 +565,18 @@ export function FormModal({ open, title, description, fields, initial, submitLab
           {f.type === 'file' ? (
             <FilePick value={values[f.key] ?? ''} accept={f.accept} placeholder={f.placeholder} onChange={(v) => set(f.key, v)} />
           ) : f.multi && f.options ? (
-            <MultiPick value={values[f.key] ?? ''} options={f.options} placeholder={f.placeholder} onChange={(v) => set(f.key, v)} />
+            <MultiPick value={values[f.key] ?? ''} options={f.options} placeholder={f.placeholder} morePlaceholder={f.morePlaceholder} creatable={f.creatable} onChange={(v) => set(f.key, v)} />
+          ) : f.segmented && f.options ? (
+            <div role="radiogroup" aria-label={f.label} className="flex overflow-hidden rounded-sm border border-line">
+              {f.options.map((o) => (
+                <button type="button" role="radio" aria-checked={values[f.key] === o} key={o} onClick={() => set(f.key, o)} className={clsx('flex-1 px-3 py-1.5 text-xs', values[f.key] === o ? 'bg-primary text-white' : 'text-head hover:bg-soft')}>
+                  {o}
+                </button>
+              ))}
+            </div>
           ) : f.options ? (
             <Select value={values[f.key] ?? ''} onChange={(e) => set(f.key, e.target.value)}>
-              {f.required && <option value="">{f.placeholder ?? `Select ${f.label.toLowerCase()}`}</option>}
+              {(f.required || (f.placeholder && !values[f.key])) && <option value="">{f.placeholder ?? `Select ${f.label.toLowerCase()}`}</option>}
               {f.options.map((o) => (
                 <option key={o}>{o}</option>
               ))}
@@ -531,14 +588,14 @@ export function FormModal({ open, title, description, fields, initial, submitLab
           )}
           {f.hint && <span className="block text-[11px] text-muted">{f.hint}</span>}
           {errors[f.key] && <span className="block text-[11px] text-danger">{errors[f.key]}</span>}
-        </label>
+        </FieldWrap>
       ))}
     </Modal>
   );
 }
 
 /* ---------- Drawer (right side) ---------- */
-export function Drawer({ open, title, onClose, children, footer }: { open: boolean; title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+export function Drawer({ open, title, onClose, children, footer, width = 420, subtitle }: { open: boolean; title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; width?: number; subtitle?: ReactNode }) {
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
@@ -548,9 +605,12 @@ export function Drawer({ open, title, onClose, children, footer }: { open: boole
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-40 bg-black/20" onMouseDown={onClose}>
-      <aside role="dialog" aria-label={title} className="absolute top-0 right-0 flex h-full w-[420px] max-w-full flex-col border-l border-hair bg-card shadow-xl" onMouseDown={(e) => e.stopPropagation()}>
+      <aside role="dialog" aria-label={title} className="absolute top-0 right-0 flex h-full max-w-full flex-col border-l border-hair bg-card shadow-xl" style={{ width }} onMouseDown={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-hair px-5 py-3.5">
-          <h3 className="text-sm font-semibold text-head">{title}</h3>
+          <div>
+            <h3 className="text-sm font-semibold text-head">{title}</h3>
+            {subtitle && <p className="mt-0.5 text-[11px] text-muted">{subtitle}</p>}
+          </div>
           <IconButton onClick={onClose} aria-label="Close">
             <X size={15} />
           </IconButton>
@@ -563,7 +623,7 @@ export function Drawer({ open, title, onClose, children, footer }: { open: boole
 }
 
 /* ---------- Dropdown menu ---------- */
-export function Menu({ label, items, align = 'left', trigger }: { label?: string; trigger?: ReactNode; items: { label: string; onClick: () => void; disabled?: boolean; danger?: boolean; icon?: ReactNode }[]; align?: 'left' | 'right' }) {
+export function Menu({ label, items, align = 'left', trigger, actionId }: { label?: string; trigger?: ReactNode; items: { label: string; onClick: () => void; disabled?: boolean; danger?: boolean; icon?: ReactNode; actionId?: string }[]; align?: 'left' | 'right'; actionId?: string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -577,7 +637,7 @@ export function Menu({ label, items, align = 'left', trigger }: { label?: string
       {trigger ? (
         <div onClick={() => setOpen(!open)}>{trigger}</div>
       ) : (
-        <Button variant="outline" onClick={() => setOpen(!open)}>
+        <Button variant="outline" data-action={actionId} onClick={() => setOpen(!open)}>
           {label} <ChevronDown size={13} />
         </Button>
       )}
@@ -587,6 +647,7 @@ export function Menu({ label, items, align = 'left', trigger }: { label?: string
             <button
               key={it.label}
               disabled={it.disabled}
+              data-action={it.actionId}
               onClick={() => {
                 setOpen(false);
                 it.onClick();

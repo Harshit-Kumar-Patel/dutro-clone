@@ -13,6 +13,8 @@ import { useApp } from '../../store/app';
 import { useAuth } from '../../auth/useAuth';
 import { approvalMode } from '../../auth/permissions';
 import { withApproval } from '../../approvals/run';
+import { modeFor } from '../../approvals/policy';
+import { showForbidden } from '../../toast/toast';
 import { PendingBadge } from '../../approvals/PendingBadge';
 
 const PUBLISH = 'send-a-policy-for-review-approve-and-publish-it';
@@ -32,6 +34,7 @@ function PolicyActions({ p }: { p: Policy }) {
     const version = bump(p.version);
     withApproval(
       {
+        actionId: 'trust.policies.policy.publish',
         taskId: PUBLISH, target: `policy:${p.id}`, title: `Publish ${p.name} ${version}`,
         changes: [{ label: 'Status', from: p.status, to: 'Published' }, { label: 'Version', from: p.version, to: version }],
         action: { kind: 'list.update', list: 'policies', id: p.id, patch: { status: 'Published', version, overdueDays: undefined } },
@@ -48,6 +51,7 @@ function PolicyActions({ p }: { p: Policy }) {
   const archive = (to: 'Archived' | 'Draft') =>
     withApproval(
       {
+        actionId: 'trust.policies.policy.archive',
         taskId: ARCHIVE, target: `policy:${p.id}`, title: `${to === 'Archived' ? 'Archive' : 'Move back to draft'}: ${p.name}`,
         changes: [{ label: 'Status', from: p.status, to }], action: { kind: 'list.update', list: 'policies', id: p.id, patch: { status: to } },
       },
@@ -61,17 +65,17 @@ function PolicyActions({ p }: { p: Policy }) {
   return (
     <div className="mt-3 flex flex-wrap items-center gap-1.5">
       {(p.status === 'Draft' || p.status === 'In Review' || p.status === 'Pending Approval') && (
-        <Button size="sm" onClick={publish} disabled={p.status === 'Pending Approval' && publishMode === 'submit'}>
+        <Button size="sm" data-action="trust.policies.policy.publish" onClick={publish} disabled={p.status === 'Pending Approval' && publishMode === 'submit'}>
           {publishMode === 'submit' ? 'Send for Review' : 'Approve and publish'}
         </Button>
       )}
       {p.status !== 'Archived' && (
-        <Button size="sm" variant="outline" onClick={() => archive('Archived')}>
+        <Button size="sm" variant="outline" data-action="trust.policies.policy.archive" onClick={() => archive('Archived')}>
           Archive{sfx}
         </Button>
       )}
       {(p.status === 'Archived' || p.status === 'Published') && (
-        <Button size="sm" variant="outline" onClick={() => archive('Draft')}>
+        <Button size="sm" variant="outline" data-action="trust.policies.policy.archive" onClick={() => archive('Draft')}>
           Move to draft{sfx}
         </Button>
       )}
@@ -115,7 +119,7 @@ function PolicyDetail({ p, onBack }: { p: Policy; onBack: () => void }) {
   );
   return (
     <PageBody>
-      <button className="mb-3 inline-flex items-center gap-1 text-xs text-primary hover:underline" onClick={onBack}>
+      <button data-action="trust.policies.back" className="mb-3 inline-flex items-center gap-1 text-xs text-primary hover:underline" onClick={onBack}>
         <ArrowLeft size={13} /> Policy Centre
       </button>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -128,10 +132,10 @@ function PolicyDetail({ p, onBack }: { p: Policy; onBack: () => void }) {
           <div className="mt-1 text-xs text-muted">Owner: {p.owner ?? 'Unassigned'}</div>
         </div>
         <div className="flex flex-wrap items-start gap-1.5">
-          <Button size="sm" variant="outline" onClick={exportDoc}>
+          <Button size="sm" variant="outline" data-action="trust.policies.policy.exportWord" onClick={() => withApproval({ actionId: 'trust.policies.policy.exportWord', kind: 'export', target: `policy-doc:${p.id}`, title: `Export ${p.name} Word`, changes: [], action: { kind: 'pass.grant' } }, exportDoc, 'export policy')}>
             <Download size={13} /> Export
           </Button>
-          <Button size="sm" variant="indigo" onClick={() => setTab('ai')}>
+          <Button size="sm" variant="indigo" data-action="trust.policies.ai.openTab" onClick={() => setTab('ai')}>
             <Sparkles size={13} /> Regenerate with AI
           </Button>
           <div className="-mt-3">
@@ -141,6 +145,7 @@ function PolicyDetail({ p, onBack }: { p: Policy; onBack: () => void }) {
       </div>
       <Tabs
         className="mt-5"
+        actionId="trust.policies.tab"
         value={tab}
         onChange={setTab}
         tabs={[
@@ -184,7 +189,7 @@ function PolicyDetail({ p, onBack }: { p: Policy; onBack: () => void }) {
       {tab === 'versions' && (
         <div className="mt-5 space-y-3">
           <div className="flex justify-end">
-            <Button size="sm" variant="outline" onClick={() => setNewVersion(true)}>
+            <Button size="sm" variant="outline" data-action="trust.policies.version.create" onClick={() => setNewVersion(true)}>
               <Plus size={13} /> New Version
             </Button>
           </div>
@@ -218,6 +223,7 @@ function PolicyDetail({ p, onBack }: { p: Policy; onBack: () => void }) {
           <div className="flex gap-2">
             <Button
               variant="indigo"
+              data-action="trust.policies.ai.generate"
               onClick={() => {
                 setDraft(draftPolicy(p, company, tone, context));
                 toast.success('Draft generated', 'Review and edit it below, then save it as a new version.');
@@ -225,7 +231,7 @@ function PolicyDetail({ p, onBack }: { p: Policy; onBack: () => void }) {
             >
               <Sparkles size={13} /> Generate Draft
             </Button>
-            <Button variant="outline" onClick={() => { setTone('Plain English (recommended)'); setContext(''); }}>
+            <Button variant="outline" data-action="trust.policies.ai.resetContext" onClick={() => { setTone('Plain English (recommended)'); setContext(''); }}>
               Reset context
             </Button>
           </div>
@@ -235,17 +241,32 @@ function PolicyDetail({ p, onBack }: { p: Policy; onBack: () => void }) {
               <Textarea value={draft} onChange={(e) => setDraft(e.target.value)} className="min-h-[320px] font-mono text-[11.5px]" />
               <div className="mt-2 flex gap-2">
                 <Button
+                  data-action="trust.policies.policy.editContent"
                   disabled={draft === p.content}
                   onClick={() => {
                     const n = (parseFloat(p.version.replace(/[^\d.]/g, '')) || 0) + 0.1;
                     const version = `v${n.toFixed(1)}`;
-                    set({ content: draft, version, status: 'Draft', versions: [...versions, { version, summary: 'AI draft saved', author: user?.name ?? '—', date: new Date().toISOString().slice(0, 10) }] });
-                    toast.success('Draft saved', `${p.name} ${version}`);
+                    const nextVersions = [...versions, { version, summary: 'AI draft saved', author: user?.name ?? '—', date: new Date().toISOString().slice(0, 10) }];
+                    withApproval(
+                      {
+                        actionId: 'trust.policies.policy.editContent',
+                        kind: 'data',
+                        target: `policy-edit:${p.id}`,
+                        title: `Save new version ${version} of ${p.name}`,
+                        changes: [{ label: 'Version', from: p.version, to: version }],
+                        action: { kind: 'list.update', list: 'policies', id: p.id, patch: { content: draft, version, status: 'Draft', versions: nextVersions } },
+                      },
+                      () => {
+                        set({ content: draft, version, status: 'Draft', versions: nextVersions });
+                        toast.success('Draft saved', `${p.name} ${version}`);
+                      },
+                      'save policy content',
+                    );
                   }}
                 >
                   Save as new version
                 </Button>
-                <Button variant="outline" onClick={() => setDraft(p.content ?? '')}>
+                <Button variant="outline" data-action="trust.policies.ai.discardDraft" onClick={() => setDraft(p.content ?? '')}>
                   Discard changes
                 </Button>
               </div>
@@ -263,6 +284,7 @@ function PolicyDetail({ p, onBack }: { p: Policy; onBack: () => void }) {
         title="New Version"
         description={`Starts a new draft version of ${p.name}.`}
         submitLabel="Create Version"
+        actionId="trust.policies.version.create"
         fields={[{ key: 'summary', label: 'Change summary', required: true, placeholder: 'What changed and why' }]}
         onClose={() => setNewVersion(false)}
         onSubmit={(v) => {
@@ -281,6 +303,7 @@ const STATUS_TONE = { Published: 'green', Draft: 'grey', 'In Review': 'blue', 'P
 
 export function PoliciesPage() {
   usePage('Policy Centre', 'Policy management & publishing');
+  const role = useAuth((s) => s.role);
   const rows = useApp((s) => s.records.policies);
   const setRows = (policies: Policy[]) => useApp.getState().setRecords({ policies });
   const [q, setQ] = useState('');
@@ -301,19 +324,25 @@ export function PoliciesPage() {
           <>
             <Button
               variant="outline"
+              data-action="trust.policies.register.exportXlsx"
               onClick={() =>
-                exportXlsx('Policy register.xlsx', [
-                  ['Policy', 'Type', 'Audience', 'Status', 'Version', 'Owner', 'Applicable regulations', 'Next review', 'Has text'],
-                  ...rows.map((x) => [x.name, x.type, x.audience, x.status, x.version, x.owner ?? '', (x.regulations ?? []).join(', '), x.nextReview ?? '', x.content ? 'Yes' : 'No']),
-                ], 'Policies')
+                withApproval(
+                  { actionId: 'trust.policies.register.exportXlsx', kind: 'export', target: 'policy-register:xlsx', title: 'Export Policy Register XLSX', changes: [], action: { kind: 'pass.grant' } },
+                  () =>
+                    exportXlsx('Policy register.xlsx', [
+                      ['Policy', 'Type', 'Audience', 'Status', 'Version', 'Owner', 'Applicable regulations', 'Next review', 'Has text'],
+                      ...rows.map((x) => [x.name, x.type, x.audience, x.status, x.version, x.owner ?? '', (x.regulations ?? []).join(', '), x.nextReview ?? '', x.content ? 'Yes' : 'No']),
+                    ], 'Policies'),
+                  'export policy register',
+                )
               }
             >
               <Download size={13} /> Export all
             </Button>
-            <Button variant="indigo" onClick={() => setAdding(true)}>
+            <Button variant="indigo" data-action="trust.policies.policy.create" onClick={() => { if (modeFor(role, 'trust.policies.policy.create') === 'denied') return showForbidden('create policy'); setAdding(true); }}>
               <Sparkles size={13} /> Generate with AI
             </Button>
-            <Button onClick={() => setAdding(true)}>
+            <Button data-action="trust.policies.policy.create" onClick={() => { if (modeFor(role, 'trust.policies.policy.create') === 'denied') return showForbidden('create policy'); setAdding(true); }}>
               <Plus size={13} /> Add Policy
             </Button>
           </>
@@ -329,7 +358,7 @@ export function PoliciesPage() {
         ]}
       />
       <div className="mt-6 mb-4 flex gap-2 items-center">
-        <SearchInput placeholder="Search policies..." value={q} onChange={(e) => setQ(e.target.value)} className="flex-1" />
+        <SearchInput data-action="trust.policies.search" placeholder="Search policies..." value={q} onChange={(e) => setQ(e.target.value)} className="flex-1" />
         <Select value={status} onChange={(e) => setStatus(e.target.value)} className="w-44">
           <option value="">All Statuses</option>
           {['Draft', 'In Review', 'Pending Approval', 'Published', 'Archived'].map((s) => (
@@ -375,6 +404,7 @@ export function PoliciesPage() {
         open={adding}
         title="New Policy"
         submitLabel="Create Policy"
+        actionId="trust.policies.policy.create"
         initial={{ name: '', type: '', audience: 'External-facing', owner: '', scope: '', regulations: '', nextReview: '' }}
         fields={[
           { key: 'name', label: 'Name', required: true, placeholder: 'e.g. Privacy Notice' },

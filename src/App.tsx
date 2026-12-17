@@ -16,12 +16,26 @@ import { FrameworkPage } from './pages/company/Framework';
 import { DashboardPage } from './pages/company/Dashboard';
 import { LineagePage } from './pages/company/Lineage';
 import { WorkspacePage } from './pages/company/Workspace';
-import { DiscoveryPage, ProcessRecordPage } from './pages/company/Discovery';
+import { DiscoveryPage } from './pages/company/Discovery';
+import { ProcessRecordPage } from './pages/company/process/RecordPage';
+import { ControlMappingPage } from './pages/company/process/ControlMappingPage';
+import { GapAnalysisPage } from './pages/company/process/GapAnalysisPage';
+import { PiaPage } from './pages/company/process/PiaPage';
 import { EvidencePage, GapsPage, RisksPage, VendorsPage } from './pages/company/Registers';
 import { OrgAssessmentPage } from './pages/company/OrgAssessment';
 import { ComplianceLogPage, RegulatoryPage, ReportsPage } from './pages/company/Insights';
 import { PoliciesPage } from './pages/company/Policies';
-import { UniversalConsentPage } from './pages/company/UniversalConsent';
+import { ConsentDashboardPage } from './pages/consent/DashboardPage';
+import { PurposeLibraryPage } from './pages/consent/PurposeLibraryPage';
+import { CollectionPointsPage } from './pages/consent/CollectionPointsPage';
+import { ConsentJourneysPage, JourneyDetailPage, NewJourneyPage } from './pages/consent/JourneysPage';
+import { JourneyWizardPage } from './pages/consent/JourneyWizardPage';
+import { LegacyConsentPage } from './pages/consent/LegacyConsentPage';
+import { ConsentLedgerPage } from './pages/consent/LedgerPage';
+import { ConsentPortalPage } from './pages/consent/PortalPage';
+import { ConsentIntegrationsPage } from './pages/consent/IntegrationsPage';
+import { ConsentReleasesPage } from './pages/consent/ReleasesPage';
+import { ConsentActivityLogPage } from './pages/consent/ActivityLogPage';
 import { SettingsPage } from './pages/company/Settings';
 import { ApprovalsPage } from './pages/company/Approvals';
 import {
@@ -29,6 +43,7 @@ import {
   CookieReleases, CookieScans, CookieTesting,
 } from './pages/cookie/CookiePages';
 import { AdminPanelPage, CaseLawsPage, ProjectsPage, PromptsPage, UsersPage } from './pages/admin/AdminPages';
+import { ApprovalMechanismsPage } from './pages/admin/ApprovalMechanisms';
 import { companyById } from './mock/companies';
 
 function Soon({ title, subtitle }: { title: string; subtitle: string }) {
@@ -102,6 +117,7 @@ export function App() {
           <Route path="/admin/users" element={<AdminOnly><UsersPage /></AdminOnly>} />
           <Route path="/admin/prompts" element={<AdminOnly><PromptsPage /></AdminOnly>} />
           <Route path="/admin/case-laws" element={<AdminOnly><CaseLawsPage /></AdminOnly>} />
+          <Route path="/admin/approvals" element={<ApprovalMechanismsPage />} />
         </Route>
 
         <Route path="/c/:companyId" element={<CompanyGuard><AppShell /></CompanyGuard>}>
@@ -113,6 +129,9 @@ export function App() {
           <Route path="workspace" element={<WorkspacePage />} />
           <Route path="discovery/:deptId" element={<DiscoveryPage />} />
           <Route path="discovery/:deptId/process/:processId" element={<ProcessRecordPage />} />
+          <Route path="discovery/:deptId/process/:processId/control-mapping" element={<ControlMappingPage />} />
+          <Route path="discovery/:deptId/process/:processId/gap-analysis" element={<GapAnalysisPage />} />
+          <Route path="discovery/:deptId/process/:processId/pia" element={<PiaPage />} />
           <Route path="vendors" element={<VendorsPage />} />
           <Route path="evidence" element={<EvidencePage />} />
           <Route path="org-assessment" element={<OrgAssessmentPage />} />
@@ -122,7 +141,22 @@ export function App() {
           <Route path="compliance-log" element={<ComplianceLogPage />} />
           <Route path="policies" element={<Gate cap="nav.policyCentre" title="Policy Centre" subtitle="Policy management & publishing"><PoliciesPage /></Gate>} />
           <Route path="regulatory" element={<RegulatoryPage />} />
-          <Route path="consent" element={<UniversalConsentPage />} />
+          <Route path="consent">
+            <Route index element={<Navigate to="dashboard" replace />} />
+            <Route path="dashboard" element={<ConsentDashboardPage />} />
+            <Route path="purposes" element={<PurposeLibraryPage />} />
+            <Route path="collection-points" element={<CollectionPointsPage />} />
+            <Route path="journeys" element={<ConsentJourneysPage />} />
+            <Route path="journeys/new" element={<NewJourneyPage />} />
+            <Route path="journeys/:journeyId" element={<JourneyDetailPage />} />
+            <Route path="journeys/:journeyId/setup" element={<JourneyWizardPage />} />
+            <Route path="legacy" element={<LegacyConsentPage />} />
+            <Route path="ledger" element={<ConsentLedgerPage />} />
+            <Route path="portal" element={<ConsentPortalPage />} />
+            <Route path="integrations" element={<ConsentIntegrationsPage />} />
+            <Route path="releases" element={<ConsentReleasesPage />} />
+            <Route path="activity" element={<ConsentActivityLogPage />} />
+          </Route>
           <Route path="settings" element={<SettingsPage />} />
           <Route path="approvals" element={<ApprovalsPage />} />
           <Route path="cookie">

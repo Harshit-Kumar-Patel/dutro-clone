@@ -63,3 +63,66 @@ body {
 .animate-toast { animation: toast-in .18s ease-out; }
 
 .react-flow__attribution { font-size: 9px; }
+
+/* Keep page modals and drawers inside the remaining content area in Editing view */
+body[data-studio="edit"] .fixed.inset-0 {
+  right: var(--studio-pane-w, 0px);
+}
+
+/* Approval Studio: Editing view button markers */
+body[data-studio="edit"] [data-studio-target] {
+  position: relative;
+}
+body[data-studio="edit"] [data-studio-target][data-action-state="none"]:hover {
+  outline: 1px dashed rgba(108, 108, 108, 0.55);
+  outline-offset: 2px;
+}
+body[data-studio="edit"] [data-studio-target][data-action-state="on"] {
+  outline: 2px solid #D97706;
+  outline-offset: 2px;
+}
+body[data-studio="edit"] [data-studio-target][data-studio-inspecting="true"] {
+  outline: 2px solid #367AFF;
+  outline-offset: 2px;
+}
+body[data-studio="edit"] [data-studio-target][data-action-state="on"]::after,
+body[data-studio="edit"] [data-studio-target][data-action-state="denied"]::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--c-card);
+  pointer-events: none;
+}
+body[data-studio="edit"] [data-studio-target][data-action-state="on"]::after { background: #D97706; }
+body[data-studio="edit"] [data-studio-target][data-action-state="denied"]::after { background: #9CA3AF; }
+
+/* Discovered button label override in End-user view without mutating React text nodes */
+[data-studio-label] {
+  position: relative;
+  color: transparent !important;
+}
+[data-studio-label]::before {
+  content: attr(data-studio-label);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--studio-label-color, inherit);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+@keyframes studio-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(22, 163, 74, 0.55); }
+  50% { box-shadow: 0 0 0 6px rgba(22, 163, 74, 0); }
+}
+[data-studio-pulse="true"] {
+  animation: studio-pulse 1.2s ease-in-out infinite;
+  outline: 2px solid #16A34A;
+  outline-offset: 2px;
+}

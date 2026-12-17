@@ -2,10 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Navigate, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
 import clsx from 'clsx';
 import { Bell, BotMessageSquare, Check, ChevronDown, LogOut, Moon, RotateCcw, Sun, Target } from 'lucide-react';
-import { CookieSidebar, Sidebar } from './Sidebar';
-import { Avatar } from '../components/ui';
+import { ConsentSidebar, CookieSidebar, Sidebar } from './Sidebar';
+import { Avatar, Segmented, Select } from '../components/ui';
 import { useAwaitingMe, useReviewUi } from '../approvals/store';
 import { ReviewDrawer, submitterName } from '../approvals/ReviewDrawer';
+import { StudioInterceptor } from '../approvals/StudioInterceptor';
+import { Inspector } from '../approvals/Inspector';
+import { SubmissionModal } from '../approvals/SubmissionModal';
+import { useStudio } from '../approvals/studio';
 import { AccessRequestModal } from '../components/AccessRequestModal';
 import { AskDutro } from '../components/AskDutro';
 import { useApp, useCurrentUser } from '../store/app';
@@ -58,6 +62,8 @@ function Header() {
   const bellRef = useOutside(bell, () => setBell(false));
   const role = useAuth((s) => s.role)!;
   const switchToRole = useApp((s) => s.switchToRole);
+  const studioView = useStudio((s) => s.view);
+  const setStudioView = useStudio((s) => s.setView);
   const isAdmin = role === 'enterprise_admin';
   const lastCompanyId = useApp((s) => s.lastCompanyId);
   const reviewItems = useAwaitingMe(lastCompanyId);
@@ -65,17 +71,40 @@ function Header() {
   const count = (isAdmin ? 24 : 1) + (isAdmin ? pendingAccess : 0) + reviewItems.length;
 
   return (
-    <header className="flex h-[61px] shrink-0 items-center justify-between border-b border-hair bg-card px-8">
-      <div className="min-w-0">
+    <header className="flex h-[61px] shrink-0 items-center justify-between gap-3 border-b border-hair bg-card px-4 xl:px-8">
+      <div className="min-w-0 flex-1">
         <h1 className="truncate text-xl leading-tight font-bold text-head">{title}</h1>
         <div className="truncate text-[10.5px] font-medium tracking-[0.12em] text-muted uppercase">{subtitle}</div>
       </div>
-      <div className="flex items-center gap-3">
-        <span className="rounded-sm border border-dashed border-line px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-muted uppercase">{brand.prototypeLabel}</span>
+      <div className="flex shrink-0 items-center gap-2 xl:gap-3">
+        <Segmented
+          value={studioView}
+          onChange={setStudioView}
+          options={[
+            { key: 'edit', label: 'Editing' },
+            { key: 'live', label: 'End-user' },
+          ]}
+        />
+        <div className="flex items-center gap-1.5">
+          <span className="hidden text-[11px] text-muted xl:inline">View as</span>
+          <Select
+            aria-label="View as role"
+            value={role}
+            onChange={(e) => switchToRole(e.target.value as (typeof ROLES)[number])}
+            className="h-8 w-28 text-xs xl:w-36"
+          >
+            {ROLES.map((r) => (
+              <option key={r} value={r}>
+                {ROLE_LABELS[r]}
+              </option>
+            ))}
+          </Select>
+        </div>
+        <span className="hidden rounded-sm border border-dashed border-line px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-muted uppercase xl:inline-block">{brand.prototypeLabel}</span>
         <HeaderButton onClick={toggleTheme} title="Toggle dark mode">
           {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
         </HeaderButton>
-        <div ref={lookRef} className="relative">
+        <div ref={lookRef} className="relative hidden xl:block">
           <HeaderButton onClick={() => setLook(!look)} title="Appearance">
             <Target size={16} />
           </HeaderButton>
@@ -224,12 +253,14 @@ export function AppShell() {
   const params = useParams();
   const loc = useLocation();
   const lastCompanyId = useApp((s) => s.lastCompanyId);
+  const studioView = useStudio((s) => s.view);
   const setCompany = useApp((s) => s.setCompany);
   const consumeInbox = useApp((s) => s.consumeInbox);
   const show = useToastStore((s) => s.show);
   const companyId = params.companyId ?? lastCompanyId;
   const [cookieDomain, setCookieDomain] = useState(COOKIE_DOMAINS[0]!);
   const inCookie = /\/c\/[^/]+\/cookie/.test(loc.pathname);
+  const inConsent = /\/c\/[^/]+\/consent/.test(loc.pathname);
 
   useEffect(() => {
     if (params.companyId && params.companyId !== lastCompanyId) setCompany(params.companyId);
@@ -279,15 +310,31 @@ export function AppShell() {
 
   return (
     <div className="flex h-full">
-      {inCookie ? <CookieSidebar companyId={companyId} domain={cookieDomain} setDomain={setCookieDomain} domains={COOKIE_DOMAINS} /> : <Sidebar companyId={companyId} />}
+      {inCookie ? (
+        <CookieSidebar companyId={companyId} domain={cookieDomain} setDomain={setCookieDomain} domains={COOKIE_DOMAINS} />
+      ) : inConsent ? (
+        <ConsentSidebar companyId={companyId} />
+      ) : (
+        <Sidebar companyId={companyId} />
+      )}
       <div className="flex min-w-0 flex-1 flex-col">
         <Header />
-        <main className={clsx('flex-1 overflow-y-auto', inCookie && 'bg-page')}>
-          <Outlet context={{ cookieDomain } satisfies ShellContext} />
-        </main>
+        {studioView === 'edit' && role && (
+          <div className="border-b border-amber-200 bg-amber-50 px-8 py-1.5 text-xs font-medium text-amber-800 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300">
+            Editing view: buttons work as they would for {ROLE_LABELS[role]}. The right pane shows each button's approval rule.
+          </div>
+        )}
+        <div className="flex min-h-0 flex-1">
+          <main className={clsx('min-w-0 flex-1 overflow-y-auto', inCookie && 'bg-page')}>
+            <Outlet context={{ cookieDomain } satisfies ShellContext} />
+          </main>
+          <Inspector />
+        </div>
       </div>
       <AccessRequestModal />
       <ReviewDrawer />
+      <SubmissionModal />
+      <StudioInterceptor />
     </div>
   );
 }

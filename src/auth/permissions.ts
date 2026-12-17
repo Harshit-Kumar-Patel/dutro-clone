@@ -1,5 +1,6 @@
 import { useAuth } from './useAuth';
-import { APPROVAL_RULES } from '../approvals/rules.generated';
+import { actionBySeedTask } from '../approvals/actions';
+import { modeFor } from '../approvals/policy';
 
 import { ROLES, type Role } from './roles';
 
@@ -26,6 +27,9 @@ export const CAPABILITIES = [
   'department.edit',
   'legalEntity.view',
   'legalEntity.add',
+  'legalEntity.edit',
+  'legalEntity.delete',
+  'department.delete',
   'control.add',
   'control.importMaster',
   'gap.add',
@@ -44,6 +48,9 @@ export const CAPABILITY_LABELS: Record<Capability, string> = {
   'department.edit': 'Edit department',
   'legalEntity.view': 'View legal entities',
   'legalEntity.add': 'Add legal entity',
+  'legalEntity.edit': 'Edit legal entity',
+  'legalEntity.delete': 'Delete legal entity',
+  'department.delete': 'Delete department',
   'control.add': 'Add control',
   'control.importMaster': 'Import from master DB',
   'gap.add': 'Add gap',
@@ -94,6 +101,9 @@ export const CAPABILITY_CONTEXT: Record<Capability, CapabilityContext> = {
   'department.edit': { action: 'Edit Department', landscape: 'Company Landscape', screen: 'Company Profile › Departments' },
   'legalEntity.view': { action: 'View Legal Entities', landscape: 'Company Landscape', screen: 'Company Profile › Legal Entities' },
   'legalEntity.add': { action: 'Add Legal Entity', landscape: 'Company Landscape', screen: 'Company Profile › Legal Entities' },
+  'legalEntity.edit': { action: 'Edit Legal Entity', landscape: 'Company Landscape', screen: 'Company Profile › Legal Entities' },
+  'legalEntity.delete': { action: 'Delete Legal Entity', landscape: 'Company Landscape', screen: 'Company Profile › Legal Entities' },
+  'department.delete': { action: 'Delete Department', landscape: 'Company Landscape', screen: 'Company Profile › Departments' },
   'control.add': { action: 'Add Control', landscape: 'Company Landscape', screen: 'Global Framework' },
   'control.importMaster': { action: 'Import from Master DB', landscape: 'Company Landscape', screen: 'Global Framework' },
   'gap.add': { action: 'Add Gap', landscape: 'Risk Landscape', screen: 'Gap Analysis' },
@@ -124,6 +134,7 @@ export const MATRIX: Record<Role, Record<Capability, boolean>> = {
 export const CAPABILITY_APPROVAL: Partial<Record<Capability, string>> = {
   'company.edit': 'edit-company-details',
   'department.edit': 'edit-a-department',
+  'legalEntity.edit': 'edit-a-legal-entity',
   'control.add': 'add-or-delete-a-single-control',
   'control.importMaster': 'import-framework-controls-spreadsheet-or-master-db',
   'gap.add': 'add-or-edit-a-gap',
@@ -140,11 +151,9 @@ export const CAPABILITY_APPROVAL: Partial<Record<Capability, string>> = {
  * - 'denied': the role takes no part in the task.
  */
 export function approvalMode(role: Role | null, taskId: string): 'submit' | 'direct' | 'denied' {
-  const rule = APPROVAL_RULES.find((r) => r.id === taskId);
-  if (!role || !rule) return 'denied';
-  if (rule.submittedBy.includes(role)) return 'submit';
-  if (role === rule.l1 || role === rule.l2 || ROLE_RANK[role] >= ROLE_RANK[rule.l1]) return 'direct';
-  return 'denied';
+  const action = actionBySeedTask(taskId);
+  if (!role || !action) return 'denied';
+  return modeFor(role, action.id);
 }
 
 /**

@@ -1,17 +1,17 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import clsx from 'clsx';
 import {
   BarChart3, Building2, ChevronDown, ChevronLeft, ChevronRight, Compass, Cookie, FileText, FolderArchive, FolderKanban,
   Gavel, GitBranch, Globe2, Layers, LayoutDashboard, LayoutGrid, MessageSquare, Scale, ScrollText, Settings,
-  ShieldAlert, SearchCheck, Sparkles, Store, UserCog, Users, BadgeCheck, ClipboardCheck, ClipboardList,
+  ShieldAlert, SearchCheck, SlidersHorizontal, Sparkles, Store, UserCog, Users, BadgeCheck, ClipboardCheck, ClipboardList,
 } from 'lucide-react';
 import { Wordmark } from '../components/Wordmark';
 import { SoonPill } from '../components/ui';
 import { useApp, useCompany } from '../store/app';
 import { useCan } from '../auth/useAuth';
-import { DEPARTMENTS } from '../mock/companies';
 import { useAwaitingMe } from '../approvals/store';
+import { useStudio } from '../approvals/studio';
 
 function Section({ label, children, collapsed }: { label: string; children: ReactNode; collapsed: boolean }) {
   const [open, setOpen] = useState(true);
@@ -58,8 +58,24 @@ function SoonItem({ icon, label, collapsed }: { icon: ReactNode; label: string; 
 }
 
 export function Sidebar({ companyId }: { companyId: string }) {
-  const collapsed = useApp((s) => s.sidebarCollapsed);
-  const toggle = useApp((s) => s.toggleSidebar);
+  const userCollapsed = useApp((s) => s.sidebarCollapsed);
+  const toggleSidebar = useApp((s) => s.toggleSidebar);
+  // In Editing view, an open approval pane on a screen narrower than 1440px folds the sidebar to
+  // icons so the page keeps enough width. The user's own sidebar setting is left untouched.
+  const studioView = useStudio((s) => s.view);
+  const paneCollapsed = useStudio((s) => s.paneCollapsed);
+  const setPaneCollapsed = useStudio((s) => s.setPaneCollapsed);
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < 1440);
+  useEffect(() => {
+    const onResize = () => setNarrow(window.innerWidth < 1440);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  const autoFolded = studioView === 'edit' && !paneCollapsed && narrow;
+  const collapsed = userCollapsed || autoFolded;
+  // While auto-folded, expanding the sidebar collapses the pane instead (otherwise the button would do nothing).
+  const toggle = () => (autoFolded && userCollapsed === false ? setPaneCollapsed(true) : toggleSidebar());
+  const departments = useApp((s) => s.records.departments);
   const company = useCompany(companyId);
   const canRisk = useCan('nav.riskRegister');
   const canPolicy = useCan('nav.policyCentre');
@@ -94,7 +110,7 @@ export function Sidebar({ companyId }: { companyId: string }) {
 
         <Section label="Department Landscape" collapsed={collapsed}>
           {collapsed ? (
-            <Item to={`${c}/discovery/${DEPARTMENTS[0]!.id}`} icon={<Compass size={ic} />} label="Discovery" collapsed />
+            <Item to={`${c}/discovery/${departments[0]?.id ?? ''}`} icon={<Compass size={ic} />} label="Discovery" collapsed />
           ) : (
             <>
               <button onClick={() => setDiscoveryOpen(!discoveryOpen)} className={itemCls(false, false)}>
@@ -104,7 +120,7 @@ export function Sidebar({ companyId }: { companyId: string }) {
               </button>
               {discoveryOpen && (
                 <div className="ml-[17px] space-y-0.5 border-l border-hair pl-2">
-                  {DEPARTMENTS.map((d) => (
+                  {[...departments].sort((a, b) => a.name.localeCompare(b.name)).map((d) => (
                     <NavLink
                       key={d.id}
                       to={`${c}/discovery/${d.id}`}
@@ -141,6 +157,7 @@ export function Sidebar({ companyId }: { companyId: string }) {
         </Section>
 
         <Section label="Administration" collapsed={collapsed}>
+          <Item to="/admin/approvals" icon={<SlidersHorizontal size={ic} />} label="Approval Mechanisms" collapsed={collapsed} />
           <NavLink to={`${c}/approvals`} title={collapsed ? 'Approvals' : undefined} className={({ isActive }) => itemCls(isActive, collapsed)}>
             <ClipboardCheck size={ic} />
             {!collapsed && <span className="flex-1 truncate">Approvals</span>}
@@ -223,6 +240,104 @@ export function CookieSidebar({ companyId, domain, setDomain, domains }: { compa
           </div>
         ))}
       </div>
+    </aside>
+  );
+}
+
+/** Sidebar of the Universal Consent sub-app. */
+export function ConsentSidebar({ companyId }: { companyId: string }) {
+  const base = `/c/${companyId}/consent`;
+  const company = useCompany(companyId);
+  const collapsed = useApp((s) => s.sidebarCollapsed);
+  const toggle = useApp((s) => s.toggleSidebar);
+  const nav = useNavigate();
+
+  const groups: [string, [string, string, ReactNode][]][] = [
+    [
+      'Overview',
+      [
+        ['dashboard', 'Dashboard', <BarChart3 size={15} />],
+        ['purposes', 'Purpose Library', <BadgeCheck size={15} />],
+        ['collection-points', 'Collection Point Library', <Layers size={15} />],
+      ],
+    ],
+    [
+      'Define',
+      [
+        ['journeys', 'Consent Journeys', <Compass size={15} />],
+        ['legacy', 'Legacy Consent', <FolderArchive size={15} />],
+      ],
+    ],
+    [
+      'Evidence',
+      [
+        ['ledger', 'Consent Ledger', <ScrollText size={15} />],
+        ['portal', 'Consent Portal', <Globe2 size={15} />],
+      ],
+    ],
+    [
+      'Delivery',
+      [
+        ['integrations', 'Integrations', <GitBranch size={15} />],
+        ['releases', 'Releases', <FolderKanban size={15} />],
+      ],
+    ],
+    ['Administration', [['activity', 'Activity Log', <ClipboardList size={15} />]]],
+  ];
+
+  return (
+    <aside className={clsx('flex h-full shrink-0 flex-col border-r border-hair bg-card transition-[width]', collapsed ? 'w-[64px]' : 'w-[260px]')}>
+      <div className={clsx('flex h-[61px] items-center gap-3 border-b border-hair', collapsed ? 'justify-center px-2' : 'px-4')}>
+        <button
+          onClick={() => nav(`/c/${companyId}/profile`)}
+          className="grid h-7 w-7 shrink-0 place-items-center rounded-sm border border-hair text-muted hover:text-head"
+          aria-label="Back to company"
+          title="Back to company"
+        >
+          <ChevronLeft size={15} />
+        </button>
+        {!collapsed && (
+          <div className="min-w-0">
+            <div className="truncate text-[13px] font-semibold text-head">Universal Consent</div>
+            <div className="truncate text-[10px] text-muted">Identity-linked consent workspace</div>
+          </div>
+        )}
+      </div>
+
+      <div className="flex-1 overflow-y-auto px-3 py-3">
+        {!collapsed && (
+          <div className="mb-3 rounded-sm border border-hair bg-soft p-2.5">
+            <div className="text-[10px] font-medium tracking-[0.06em] text-muted uppercase">Company</div>
+            <div className="mt-0.5 truncate text-xs font-medium text-head">{company?.name ?? '—'}</div>
+          </div>
+        )}
+        {groups.map(([g, items]) => (
+          <div key={g} className="mb-3">
+            {!collapsed && <div className="px-2 pb-1 text-[10px] font-medium text-muted">{g}</div>}
+            {items.map(([k, label, icon]) => (
+              <NavLink
+                key={k}
+                to={`${base}/${k}`}
+                title={collapsed ? label : undefined}
+                className={({ isActive }) =>
+                  clsx(
+                    'flex items-center gap-2.5 rounded-sm px-2 py-[7px] text-[13px]',
+                    collapsed && 'justify-center',
+                    isActive ? 'bg-primary-soft font-medium text-primary' : 'text-head hover:bg-soft',
+                  )
+                }
+              >
+                {icon}
+                {!collapsed && <span className="truncate">{label}</span>}
+              </NavLink>
+            ))}
+          </div>
+        ))}
+      </div>
+
+      <button onClick={toggle} className="grid h-11 place-items-center border-t border-hair text-muted hover:text-head" aria-label="Collapse sidebar">
+        {collapsed ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
+      </button>
     </aside>
   );
 }

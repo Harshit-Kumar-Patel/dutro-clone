@@ -1,19 +1,19 @@
 import { useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { BarChart3, Building, CheckCircle2, Eye, FileSearch, Globe, LayoutGrid, Loader2, Pencil, Plus, Trash2, TriangleAlert, Users } from 'lucide-react';
-import { Button, Count, Drawer, EmptyRow, FilterSelect, FormModal, Heading, IconButton, KpiStrip, Modal, PageBody, Pill, SearchInput, Table, Tabs, type FormField } from '../../components/ui';
+import { Avatar, Button, Count, Drawer, EmptyRow, FilterSelect, FormModal, Heading, IconButton, KpiStrip, Modal, PageBody, Pill, SearchInput, Table, Tabs, type FormField } from '../../components/ui';
 import { usePage } from '../../store/ui';
 import { toast } from '../../toast/toast';
 import { useApp, useCompany, type DeptRow } from '../../store/app';
 import { withApproval, diff, submitLabel } from '../../approvals/run';
-import { PendingBadge } from '../../approvals/PendingBadge';
+import { modeFor } from '../../approvals/policy';
+import { showForbidden } from '../../toast/toast';
+import { PendingBadge, PassBadge } from '../../approvals/PendingBadge';
 import { useAuth, useCan } from '../../auth/useAuth';
 
 const useAuthRole = () => useAuth((s) => s.role);
 import { guard } from '../../auth/guard';
-import { BUSINESS_MODELS, DATA_PROTECTION_REGULATIONS, DEPARTMENTS, DEPARTMENT_TYPES, EMPLOYEE_COUNTS, INDUSTRIES, JURISDICTION_OPTIONS, LEGAL_ENTITIES, SECTORAL_REGULATIONS, SPECIAL_CATEGORY_DATA, STANDARDS, type Department, type LegalEntity } from '../../mock/companies';
-import { BUSINESS_PROCESSES, VENDORS } from '../../mock/records';
-import { CONTROLS } from '../../mock/controls';
+import { BUSINESS_MODELS, DATA_PROTECTION_REGULATIONS, DEPARTMENT_TYPES, EMPLOYEE_COUNTS, INDUSTRIES, JURISDICTION_OPTIONS, SECTORAL_REGULATIONS, SPECIAL_CATEGORY_DATA, STANDARDS, US_STATES, type Department, type LegalEntity } from '../../mock/companies';
 import { userById } from '../../mock/users';
 
 type TabKey = 'overview' | 'legal-entities' | 'departments';
@@ -30,13 +30,13 @@ const DETAIL_FIELDS = [
 
 /** The live "Edit Company Details" form: multi-value pickers read "Add another…". */
 const EDIT_DETAIL_FIELDS: FormField[] = [
-  { key: 'parentEntity', label: 'Parent Entity', required: true },
+  { key: 'parentEntity', label: 'Parent Entity', required: true, placeholder: 'Parent entity name' },
   { key: 'employeeCount', label: 'Employee Count', options: EMPLOYEE_COUNTS },
-  { key: 'businessModel', label: 'Business Model', options: BUSINESS_MODELS, multi: true, required: true, placeholder: 'Add another business model…' },
-  { key: 'specialCategoryData', label: 'Special Category Data', options: SPECIAL_CATEGORY_DATA, multi: true, placeholder: 'Add another…' },
-  { key: 'industry', label: 'Industry', options: INDUSTRIES, multi: true, required: true, placeholder: 'Add another industry…' },
-  { key: 'jurisdiction', label: 'Operating Jurisdiction', options: JURISDICTION_OPTIONS, multi: true, required: true, placeholder: 'Add another jurisdiction…' },
-  { key: 'website', label: 'Website', required: true, placeholder: 'https://' },
+  { key: 'businessModel', label: 'Business Model', options: BUSINESS_MODELS.filter((b) => !b.startsWith('Other')), multi: true, creatable: true, required: true, placeholder: 'Add another business model…' },
+  { key: 'specialCategoryData', label: 'Special Category Data', options: SPECIAL_CATEGORY_DATA, multi: true, creatable: true, placeholder: 'Add another…' },
+  { key: 'industry', label: 'Industry', options: INDUSTRIES, multi: true, creatable: true, required: true, placeholder: 'Add another industry…' },
+  { key: 'jurisdiction', label: 'Operating Jurisdiction', options: JURISDICTION_OPTIONS, multi: true, required: true, placeholder: 'Type to filter countries…' },
+  { key: 'website', label: 'Website URL', placeholder: 'https://example.com' },
 ];
 
 /* ---------------- Overview ---------------- */
@@ -99,7 +99,14 @@ function Overview({ companyId }: { companyId: string }) {
         <h3 className="flex items-center gap-2 text-[13px] font-semibold text-head">
           Company Details <PendingBadge target={`company:${companyId}`} />
         </h3>
-        <Button variant="outline" onClick={() => guard('company.edit', 'edit company details', () => setEditing(true))}>
+        <Button
+          variant="outline"
+          data-action="company.profile.details.edit"
+          onClick={() => {
+            if (modeFor(role, 'company.profile.details.edit') === 'denied') return showForbidden('edit company details');
+            guard('company.edit', 'edit company details', () => setEditing(true));
+          }}
+        >
           <Pencil size={13} /> Edit
         </Button>
       </div>
@@ -108,7 +115,7 @@ function Overview({ companyId }: { companyId: string }) {
           <div key={f.key} className="grid grid-cols-[170px_1fr_auto] items-center py-3.5 text-xs">
             <span className="text-muted">{f.label}</span>
             {f.key === 'website' ? (
-              <a href={company.details.website} onClick={(e) => e.preventDefault()} className="text-primary">
+              <a data-action="company.profile.website.open" href={company.details.website} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
                 {company.details.website}
               </a>
             ) : (
@@ -116,13 +123,35 @@ function Overview({ companyId }: { companyId: string }) {
             )}
             {f.key === 'website' &&
               (scan === 'done' ? (
-                <Button variant="outline" size="sm" onClick={() => setReport(true)}>
+                <Button data-action="company.profile.website.viewReport" variant="outline" size="sm" onClick={() => setReport(true)}>
                   <FileSearch size={13} /> View Website Report
                 </Button>
               ) : (
-                <Button variant="outline" size="sm" onClick={startScan} disabled={scan === 'scanning'}>
-                  {scan === 'scanning' ? <Loader2 size={13} className="animate-spin" /> : <Globe size={13} />} {scan === 'scanning' ? 'Scanning...' : 'Scan Website'}
-                </Button>
+                <span className="inline-flex items-center gap-1.5">
+                  <PassBadge actionId="company.profile.website.scan" target={`website:${companyId}`} />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    data-action="company.profile.website.scan"
+                    onClick={() =>
+                      withApproval(
+                        {
+                          actionId: 'company.profile.website.scan',
+                          kind: 'agent',
+                          target: `website:${companyId}`,
+                          title: `Scan website ${company.details.website}`,
+                          changes: [],
+                          action: { kind: 'pass.grant' },
+                        },
+                        startScan,
+                        'scan website',
+                      )
+                    }
+                    disabled={scan === 'scanning'}
+                  >
+                    {scan === 'scanning' ? <Loader2 size={13} className="animate-spin" /> : <Globe size={13} />} {scan === 'scanning' ? 'Scanning...' : 'Scan Website'}
+                  </Button>
+                </span>
               ))}
           </div>
         ))}
@@ -132,14 +161,17 @@ function Overview({ companyId }: { companyId: string }) {
         title="Edit Company Details"
         description="Update your company information"
         submitLabel={submitLabel(role, 'edit-company-details', 'Save Changes')}
+        actionId="company.profile.details.edit"
         fields={EDIT_DETAIL_FIELDS}
-        initial={company.details as unknown as Record<string, string>}
+        initial={Object.fromEntries(Object.entries(company.details).map(([k, v]) => [k, v === '—' ? '' : v])) as Record<string, string>}
+        validate={(v) => (v.website && !/^https?:\/\/\S+\.\S+/.test(v.website) ? { website: 'Enter a full web address starting with https://' } : ({} as Record<string, string>))}
         onClose={() => setEditing(false)}
         onSubmit={(v) => {
           setEditing(false);
           const labels = Object.fromEntries(DETAIL_FIELDS.map((f) => [f.key, f.label]));
           withApproval(
             {
+              actionId: 'company.profile.details.edit',
               taskId: 'edit-company-details',
               target: `company:${companyId}`,
               title: `Company details of ${company.name}`,
@@ -160,18 +192,20 @@ function Overview({ companyId }: { companyId: string }) {
 }
 
 /* ---------------- Legal entities ---------------- */
-const ENTITY_FIELDS: FormField[] = [
-  { key: 'name', label: 'Entity name', required: true },
-  { key: 'type', label: 'Entity type', options: ['Parent Entity', 'Subsidiary'], required: true, placeholder: 'Select type…' },
-  { key: 'jurisdictions', label: 'Applicable jurisdictions', options: JURISDICTION_OPTIONS, multi: true, required: true, placeholder: 'Add jurisdiction…' },
-  { key: 'regulations', label: 'Data protection regulations', options: DATA_PROTECTION_REGULATIONS, multi: true, placeholder: 'Add regulation…' },
-  { key: 'sectoral', label: 'Sectoral data protection regulations', options: SECTORAL_REGULATIONS, multi: true, placeholder: 'Add regulation…' },
-  { key: 'standards', label: 'Applicable standards', options: STANDARDS, multi: true, placeholder: 'Add standard…' },
-  { key: 'owner', label: 'Entity owner', hint: 'For reference only. Actual users are assigned from Administration › Users.' },
+const isUS = (v: Record<string, string>) => /United States|\(US\)/.test(v.jurisdictions ?? '');
+const ENTITY_FIELDS = (mode: 'add' | 'edit'): FormField[] => [
+  { key: 'name', label: 'Entity Name', required: true, placeholder: mode === 'add' ? 'e.g. EdTech India' : 'Entity name' },
+  { key: 'type', label: 'Entity Type', options: ['Parent Entity', 'Subsidiary'], required: true, placeholder: 'Select type…' },
+  { key: 'jurisdictions', label: 'Applicable Jurisdictions', options: JURISDICTION_OPTIONS, multi: true, required: true, placeholder: 'Type to search jurisdiction…', morePlaceholder: 'Add another jurisdiction…' },
+  { key: 'usStates', label: 'US States', options: US_STATES, multi: true, placeholder: 'Select states…', morePlaceholder: 'Add another state…', showIf: isUS },
+  { key: 'regulations', label: 'Data Protection Regulations', options: DATA_PROTECTION_REGULATIONS, multi: true, creatable: true, placeholder: 'Add applicable jurisdictions for suggestions…', morePlaceholder: 'Type a regulation and press Enter…' },
+  { key: 'sectoral', label: 'Sectoral Data Protection Regulations', options: SECTORAL_REGULATIONS, multi: true, creatable: true, placeholder: 'Add jurisdictions & industry for suggestions…', morePlaceholder: 'Type a regulation and press Enter…' },
+  { key: 'standards', label: 'Applicable Standards', options: STANDARDS, multi: true, creatable: true, placeholder: 'Add jurisdictions & special category for suggestions…', morePlaceholder: 'Type a standard and press Enter…' },
+  { key: 'owner', label: 'Entity Owner Name', placeholder: "Enter entity owner's name", hint: 'For reference only. Actual users are assigned from Administration › Users.' },
 ];
 const split = (v?: string) => (v ? v.split(',').map((x) => x.trim()).filter(Boolean) : []);
-const entityToForm = (e: LegalEntity): Record<string, string> => ({ name: e.name, type: e.type, jurisdictions: e.jurisdictions.join(', '), regulations: (e.regulations ?? []).join(', '), sectoral: (e.sectoral ?? []).join(', '), standards: (e.standards ?? []).join(', '), owner: e.owner ?? '' });
-const entityFromForm = (v: Record<string, string>) => ({ name: v.name!, country: split(v.jurisdictions)[0] ?? '', type: v.type!, jurisdictions: split(v.jurisdictions), regulations: split(v.regulations), sectoral: split(v.sectoral), standards: split(v.standards), owner: v.owner ?? '' });
+const entityToForm = (e: LegalEntity): Record<string, string> => ({ name: e.name, type: e.type, jurisdictions: e.jurisdictions.join(', '), usStates: (e.usStates ?? []).join(', '), regulations: (e.regulations ?? []).join(', '), sectoral: (e.sectoral ?? []).join(', '), standards: (e.standards ?? []).join(', '), owner: e.owner ?? '' });
+const entityFromForm = (v: Record<string, string>) => ({ name: v.name!, country: split(v.jurisdictions)[0] ?? '', type: v.type!, jurisdictions: split(v.jurisdictions), usStates: isUS(v) ? split(v.usStates) : [], regulations: split(v.regulations), sectoral: split(v.sectoral), standards: split(v.standards), owner: v.owner ?? '' });
 const entityTotal = (e: LegalEntity) => (e.regulations?.length ?? 0) + (e.sectoral?.length ?? 0) + (e.standards?.length ?? 0);
 
 function LegalEntities() {
@@ -184,6 +218,8 @@ function LegalEntities() {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<LegalEntity | null>(null);
   const [viewing, setViewing] = useState<LegalEntity | null>(null);
+  const [deleting, setDeleting] = useState<LegalEntity | null>(null);
+  const depts = useApp((st) => st.records.departments);
   const jurisdictions = Array.from(new Set(rows.flatMap((e) => e.jurisdictions)));
   // Inline denial: without legalEntity.view the list is empty and the body shows a red "Forbidden" row.
   const visible = canView ? rows : [];
@@ -192,11 +228,18 @@ function LegalEntities() {
   return (
     <div className="mt-6">
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <SearchInput placeholder="Search entities..." value={q} onChange={(e) => setQ(e.target.value)} className="w-64" />
-        <FilterSelect label="Applicable Jurisdictions" options={jurisdictions} value={jur} onChange={setJur} />
+        <SearchInput data-action="company.profile.legalEntity.search" placeholder="Search entities..." value={q} onChange={(e) => setQ(e.target.value)} className="w-64" />
+        <FilterSelect data-action="company.profile.legalEntity.filterJurisdiction" label="Applicable Jurisdictions" options={jurisdictions} value={jur} onChange={setJur} />
         <Count shown={shown.length} total={visible.length} />
         <div className="flex-1" />
-        <Button variant="outline" onClick={() => guard('legalEntity.add', 'add legal entity', () => setAdding(true))}>
+        <Button
+          variant="outline"
+          data-action="company.profile.legalEntity.add"
+          onClick={() => {
+            if (modeFor(role, 'company.profile.legalEntity.add') === 'denied') return showForbidden('add legal entity');
+            guard('legalEntity.add', 'add legal entity', () => setAdding(true));
+          }}
+        >
           <Plus size={13} /> Add Entity
         </Button>
       </div>
@@ -229,13 +272,28 @@ function LegalEntities() {
                 <td>{entityTotal(e)}</td>
                 <td>
                   <div className="flex gap-0.5">
-                    <IconButton aria-label={`View ${e.name}`} onClick={() => setViewing(e)}>
+                    <IconButton aria-label={`View ${e.name}`} data-action="company.profile.legalEntity.view" onClick={() => setViewing(e)}>
                       <Eye size={14} />
                     </IconButton>
-                    <IconButton aria-label={`Edit ${e.name}`} onClick={() => setEditing(e)}>
+                    <IconButton
+                      aria-label={`Edit ${e.name}`}
+                      data-action="company.profile.legalEntity.edit"
+                      onClick={() => {
+                        if (modeFor(role, 'company.profile.legalEntity.edit') === 'denied') return showForbidden('edit legal entity');
+                        guard('legalEntity.edit', 'edit legal entity', () => setEditing(e));
+                      }}
+                    >
                       <Pencil size={14} />
                     </IconButton>
-                    <IconButton aria-label="Delete" className="hover:text-danger" onClick={() => setRows(rows.filter((r) => r.id !== e.id))}>
+                    <IconButton
+                      aria-label={`Delete ${e.name}`}
+                      data-action="company.profile.legalEntity.delete"
+                      className="hover:text-danger"
+                      onClick={() => {
+                        if (modeFor(role, 'company.profile.legalEntity.delete') === 'denied') return showForbidden('delete legal entity');
+                        guard('legalEntity.delete', 'delete legal entity', () => setDeleting(e));
+                      }}
+                    >
                       <Trash2 size={14} />
                     </IconButton>
                   </div>
@@ -251,21 +309,37 @@ function LegalEntities() {
         title="Add Legal Entity"
         description="Fill in the details for the new entity"
         submitLabel="Add Entity"
-        fields={ENTITY_FIELDS}
+        actionId="company.profile.legalEntity.add"
+        fields={ENTITY_FIELDS('add')}
         onClose={() => setAdding(false)}
         onSubmit={(v) => {
-          setRows([...rows, { id: `le-${Date.now()}`, registration: `REG-${String(rows.length + 1).padStart(4, '0')}`, ...entityFromForm(v) }]);
+          if (rows.some((r) => r.name.toLowerCase() === v.name!.trim().toLowerCase())) return toast.error('Entity already exists', `${v.name} is already a legal entity.`);
+          const entity: LegalEntity = { id: `le-${Date.now()}`, registration: `REG-${String(rows.length + 1).padStart(4, '0')}`, ...entityFromForm({ ...v, name: v.name!.trim() }) };
           setAdding(false);
-          toast.success('Legal entity added');
+          withApproval(
+            {
+              actionId: 'company.profile.legalEntity.add',
+              target: `entity:${entity.id}`,
+              title: `Add legal entity ${entity.name}`,
+              changes: [{ label: 'Entity', to: entity.name }],
+              action: { kind: 'list.add', list: 'legalEntities', item: entity as unknown as { id: string } },
+            },
+            () => {
+              setRows([...useApp.getState().records.legalEntities, entity]);
+              toast.success('Legal entity added', v.name);
+            },
+            'add legal entity',
+          );
         }}
       />
       <FormModal
         open={!!editing}
         title={`Edit ${editing?.name ?? ''}`}
-        description="Update the details for this entity"
+        description="Update entity information"
         submitLabel={submitLabel(role, 'edit-a-legal-entity', 'Save Changes')}
+        actionId="company.profile.legalEntity.edit"
         initial={editing ? entityToForm(editing) : undefined}
-        fields={ENTITY_FIELDS}
+        fields={ENTITY_FIELDS('edit')}
         onClose={() => setEditing(null)}
         onSubmit={(v) => {
           const e = editing!;
@@ -273,6 +347,7 @@ function LegalEntities() {
           const patch: Partial<LegalEntity> = entityFromForm(v);
           withApproval(
             {
+              actionId: 'company.profile.legalEntity.edit',
               taskId: 'edit-a-legal-entity', target: `entity:${e.id}`, title: `Legal entity ${e.name}`,
               changes: diff(entityToForm(e), v, { name: 'Entity name', type: 'Entity type', jurisdictions: 'Applicable jurisdictions', regulations: 'Data protection regulations', sectoral: 'Sectoral regulations', standards: 'Applicable standards', owner: 'Entity owner' }),
               action: { kind: 'list.update', list: 'legalEntities', id: e.id, patch: patch as Record<string, unknown> },
@@ -285,70 +360,164 @@ function LegalEntities() {
           );
         }}
       />
-      <Modal open={!!viewing} title={viewing?.name ?? ''} onClose={() => setViewing(null)} width={520}>
+      <Drawer
+        open={!!viewing}
+        title={viewing?.name ?? ''}
+        subtitle={viewing ? `${viewing.type} · ${viewing.registration}` : undefined}
+        onClose={() => setViewing(null)}
+        footer={
+          <Button
+            variant="outline"
+            data-action="company.profile.legalEntity.edit"
+            onClick={() => {
+              const v = viewing;
+              setViewing(null);
+              if (modeFor(role, 'company.profile.legalEntity.edit') === 'denied') return showForbidden('edit legal entity');
+              guard('legalEntity.edit', 'edit legal entity', () => setEditing(v));
+            }}
+          >
+            <Pencil size={13} /> Edit this entity
+          </Button>
+        }
+      >
         {viewing && (
-          <div className="space-y-4 text-xs">
+          <div className="space-y-5 text-xs">
             {(
               [
                 ['Applicable jurisdictions', viewing.jurisdictions],
+                ...(viewing.usStates?.length ? ([['US states', viewing.usStates]] as const) : []),
                 ['Data protection regulations', viewing.regulations ?? []],
                 ['Sectoral data protection regulations', viewing.sectoral ?? []],
                 ['Applicable standards', viewing.standards ?? []],
-              ] as const
+              ] as [string, readonly string[]][]
             ).map(([k, list]) => (
               <div key={k}>
-                <div className="mb-1 text-[10px] font-semibold tracking-wider text-muted uppercase">{k}</div>
+                <div className="mb-1.5 text-[10px] font-semibold tracking-wider text-muted uppercase">{k}</div>
                 {list.length ? (
-                  <ul className="space-y-0.5 text-head">
-                    {list.map((x) => (
-                      <li key={x}>{x}</li>
-                    ))}
-                  </ul>
+                  <div className="flex flex-wrap gap-1">{list.map((x) => <Pill key={x}>{x}</Pill>)}</div>
                 ) : (
                   <span className="text-muted">—</span>
                 )}
               </div>
             ))}
-            <Button variant="outline" size="sm" onClick={() => { const v = viewing; setViewing(null); setEditing(v); }}>
-              <Pencil size={13} /> Edit this entity
-            </Button>
+            <div>
+              <div className="mb-1.5 text-[10px] font-semibold tracking-wider text-muted uppercase">Entity owner</div>
+              {viewing.owner ? (
+                <div className="flex items-center gap-2 rounded-sm border border-hair p-2.5">
+                  <Avatar name={viewing.owner} size={26} />
+                  <span className="font-medium text-head">{viewing.owner}</span>
+                </div>
+              ) : (
+                <span className="text-muted">—</span>
+              )}
+            </div>
           </div>
         )}
+      </Drawer>
+      <Modal
+        open={!!deleting}
+        title={`Delete ${deleting?.name ?? ''}?`}
+        onClose={() => setDeleting(null)}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setDeleting(null)}>Cancel</Button>
+            <Button
+              className="bg-danger! border-danger!"
+              data-action="company.profile.legalEntity.delete"
+              onClick={() => {
+                const e = deleting!;
+                setDeleting(null);
+                const nextDepts = depts.map((d) => (d.legalEntities.split(', ').includes(e.name) ? { ...d, legalEntities: d.legalEntities.split(', ').filter((n) => n !== e.name).join(', ') || 'All Legal Entities' } : d));
+                withApproval(
+                  {
+                    actionId: 'company.profile.legalEntity.delete',
+                    target: `entity:${e.id}`,
+                    title: `Delete legal entity ${e.name}`,
+                    changes: [{ label: 'Entity', from: e.name, to: 'Deleted' }],
+                    action: {
+                      kind: 'batch',
+                      actions: [
+                        { kind: 'list.remove', list: 'legalEntities', id: e.id },
+                        { kind: 'list.set', list: 'departments', items: nextDepts as unknown as ({ id: string } & Record<string, unknown>)[] },
+                      ],
+                    },
+                  },
+                  () => {
+                    setRows(useApp.getState().records.legalEntities.filter((r) => r.id !== e.id));
+                    useApp.getState().setRecords({ departments: nextDepts });
+                    toast.success('Legal entity deleted', e.name);
+                  },
+                  'delete legal entity',
+                );
+              }}
+            >
+              Delete
+            </Button>
+          </>
+        }
+      >
+        <p className="text-xs text-muted">
+          This removes the entity and its regulations from the company profile.
+          {deleting && depts.some((d) => d.legalEntities.split(', ').includes(deleting.name)) ? ' Departments mapped only to it go back to All Legal Entities.' : ''}
+        </p>
       </Modal>
     </div>
   );
 }
 
 /* ---------------- Departments ---------------- */
-const DEPT_FIELDS: FormField[] = [
-  { key: 'name', label: 'Department name', required: true, section: 'Department details' },
-  { key: 'type', label: 'Department type', options: DEPARTMENT_TYPES, required: false, hint: "The department type selected here is used to populate this department's privacy questionnaire in Data Discovery." },
-  { key: 'structure', label: 'Department structure', options: ['Centralised', 'Decentralised'] },
-  { key: 'legalEntities', label: 'Entity mapping', options: LEGAL_ENTITIES.map((e) => e.name), multi: true, placeholder: 'Select entities', showIf: (v) => v.structure === 'Decentralised' },
-  { key: 'priority', label: 'Priority', options: ['High', 'Medium', 'Low'], required: true },
-  { key: 'owner', label: 'Department owner', hint: 'This field is intended for stakeholder mapping purposes only. User assignment is managed exclusively through Administration › Users.' },
+const DEPT_FIELDS = (entities: string[]): FormField[] => [
+  { key: 'name', label: 'Department Name', required: true, placeholder: 'e.g. Engineering', section: 'Department details' },
+  { key: 'type', label: 'Department Type', options: DEPARTMENT_TYPES, required: false, placeholder: '— select type —', hint: "The department type selected here is used to populate this department's privacy questionnaire in Data Discovery." },
+  { key: 'structure', label: 'Department Structure', options: ['Centralised', 'Decentralised'], segmented: true },
+  { key: 'priority', label: 'Priority', options: ['High', 'Medium', 'Low'], segmented: true, required: true },
+  { key: 'legalEntities', label: 'Entity Mapping', options: entities, multi: true, placeholder: 'Select entities', showIf: (v) => v.structure === 'Decentralised' },
+  { key: 'owner', label: 'Department Owner', placeholder: "Enter department owner's name", hint: 'This field is intended for stakeholder mapping purposes only. User assignment is managed exclusively through Administration › Users.' },
 ];
 
+/** A url-safe id for a new department, unique among the existing ones. */
+const deptId = (name: string, taken: string[]) => {
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'department';
+  let id = base;
+  for (let i = 2; taken.includes(id); i++) id = `${base}-${i}`;
+  return id;
+};
 
-
-function DepartmentDrawer({ dept, onClose }: { dept: DeptRow | null; onClose: () => void }) {
+function DepartmentDrawer({ dept, onClose, onEdit }: { dept: DeptRow | null; onClose: () => void; onEdit: (d: DeptRow) => void }) {
+  const processes = useApp((s) => s.processes);
+  const vendors = useApp((s) => s.records.vendors);
+  const controls = useApp((s) => s.records.controls);
   if (!dept) return null;
-  const processes = BUSINESS_PROCESSES.filter((b) => b.department === dept.id);
-  const vendors = VENDORS.filter((v) => v.department === dept.name);
-  const controls = CONTROLS.filter((c) => c.departments.includes(dept.id));
+  const procs = processes.filter((b) => b.department === dept.id);
   const rows: [string, React.ReactNode][] = [
-    ['Department type', dept.type],
-    ['Department structure', dept.structure],
     ['Legal entities', dept.legalEntities],
-    ['Owner', dept.owner],
-    ['Priority', dept.priority],
-    ['Business processes', processes.length],
-    ['Vendors', vendors.length],
-    ['Controls tagged', controls.length],
+    ['Business processes', procs.length],
+    ['Vendors', vendors.filter((v) => v.department === dept.name).length],
+    ['Controls tagged', controls.filter((c) => c.departments.includes(dept.id)).length],
   ];
   return (
-    <Drawer open title={dept.name} onClose={onClose}>
-      <dl className="divide-y divide-hair text-xs">
+    <Drawer
+      open
+      title={dept.name}
+      subtitle={dept.type}
+      onClose={onClose}
+      footer={
+        <Button variant="outline" data-action="company.profile.department.openEdit" onClick={() => onEdit(dept)}>
+          <Pencil size={13} /> Edit
+        </Button>
+      }
+    >
+      <p className="text-xs text-muted">{[dept.owner, dept.priority, dept.structure].join(' · ')}</p>
+      <div className="mt-4 mb-1.5 text-[10px] font-semibold tracking-wider text-muted uppercase">Department owner</div>
+      {dept.owner && dept.owner !== '—' ? (
+        <div className="flex items-center gap-2 rounded-sm border border-hair p-2.5 text-xs">
+          <Avatar name={dept.owner} size={26} />
+          <span className="font-medium text-head">{dept.owner}</span>
+        </div>
+      ) : (
+        <p className="text-xs text-muted">No owner set.</p>
+      )}
+      <dl className="mt-4 divide-y divide-hair text-xs">
         {rows.map(([k, v]) => (
           <div key={k} className="grid grid-cols-[150px_1fr] py-2.5">
             <dt className="text-muted">{k}</dt>
@@ -356,10 +525,10 @@ function DepartmentDrawer({ dept, onClose }: { dept: DeptRow | null; onClose: ()
           </div>
         ))}
       </dl>
-      {processes.length > 0 && (
+      {procs.length > 0 && (
         <>
-          <div className="mt-5 mb-2 text-[11px] font-semibold tracking-wider text-muted uppercase">Business processes</div>
-          {processes.map((p) => (
+          <div className="mt-5 mb-2 text-[10px] font-semibold tracking-wider text-muted uppercase">Business processes</div>
+          {procs.map((p) => (
             <div key={p.id} className="flex justify-between border-b border-hair py-2 text-xs last:border-0">
               <span className="text-head">{p.name}</span>
               <Pill tone={p.status === 'Active' ? 'green' : 'grey'}>{p.status}</Pill>
@@ -373,6 +542,8 @@ function DepartmentDrawer({ dept, onClose }: { dept: DeptRow | null; onClose: ()
 
 function Departments() {
   const rows = useApp((s) => s.records.departments);
+  const entities = useApp((s) => s.records.legalEntities);
+  const processes = useApp((s) => s.processes);
   const role = useAuthRole();
   const setRecords = useApp((s) => s.setRecords);
   const setRows = (departments: DeptRow[]) => setRecords({ departments });
@@ -382,22 +553,39 @@ function Departments() {
   const [owner, setOwner] = useState('');
   const [form, setForm] = useState<null | { mode: 'add' } | { mode: 'edit'; dept: DeptRow }>(null);
   const [viewing, setViewing] = useState<DeptRow | null>(null);
-  const shown = rows.filter((d) => d.name.toLowerCase().includes(q.toLowerCase()) && (!type || d.structure === type) && (!priority || d.priority === priority) && (!owner || d.owner === owner));
+  const [deleting, setDeleting] = useState<DeptRow | null>(null);
+  const shown = rows
+    .filter((d) => d.name.toLowerCase().includes(q.toLowerCase()) && (!type || d.structure === type) && (!priority || d.priority === priority) && (!owner || d.owner === owner))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const owners = Array.from(new Set(rows.map((r) => r.owner).filter((o) => o && o !== '—')));
+  const blockers = deleting ? processes.filter((p) => p.department === deleting.id) : [];
+  const edit = (d: DeptRow) => {
+    if (modeFor(role, 'company.profile.department.edit') === 'denied') return showForbidden('edit department');
+    guard('department.edit', 'edit department', () => setForm({ mode: 'edit', dept: d }));
+  };
 
   return (
     <div className="mt-6">
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <SearchInput placeholder="Search departments..." value={q} onChange={(e) => setQ(e.target.value)} className="w-56" />
-        <FilterSelect label="Org Type" options={['Centralised', 'Decentralised']} value={type} onChange={setType} />
-        <FilterSelect label="Priority" options={['High', 'Medium', 'Low']} value={priority} onChange={setPriority} />
-        <FilterSelect label="Owner" options={rows.map((r) => r.owner)} value={owner} onChange={setOwner} />
+        <SearchInput data-action="company.profile.department.search" placeholder="Search departments..." value={q} onChange={(e) => setQ(e.target.value)} className="w-56" />
+        <FilterSelect data-action="company.profile.department.filterOrgType" label="Org Type" options={['Centralised', 'Decentralised']} value={type} onChange={setType} />
+        <FilterSelect data-action="company.profile.department.filterPriority" label="Priority" options={['High', 'Medium', 'Low']} value={priority} onChange={setPriority} />
+        <FilterSelect data-action="company.profile.department.filterOwner" label="Owner" options={owners} value={owner} onChange={setOwner} />
         <Count shown={shown.length} total={rows.length} />
         <div className="flex-1" />
-        <Button variant="outline" className="border-primary! text-primary!" onClick={() => guard('department.add', 'add department', () => setForm({ mode: 'add' }))}>
+        <Button
+          variant="outline"
+          data-action="company.profile.department.add"
+          className="border-primary! text-primary!"
+          onClick={() => {
+            if (modeFor(role, 'company.profile.department.add') === 'denied') return showForbidden('add department');
+            guard('department.add', 'add department', () => setForm({ mode: 'add' }));
+          }}
+        >
           <Plus size={13} /> Add Department
         </Button>
       </div>
-      <Table head={['Department', 'Department structure', 'Owner', 'Priority', 'Actions']}>
+      <Table head={['Department', 'Department structure', 'Legal entities', 'Owner', 'Priority', 'Actions']}>
         {shown.map((d) => (
           <tr key={d.id}>
             <td className="font-medium text-head">
@@ -405,9 +593,13 @@ function Departments() {
                 {d.name} <PendingBadge target={`dept:${d.id}`} />
               </span>
             </td>
+            <td>{d.structure}</td>
             <td>
-              <div>{d.structure}</div>
-              <div className="text-[11px] text-muted">{d.legalEntities}</div>
+              {d.legalEntities === 'All Legal Entities' ? (
+                <span className="text-muted">All Legal Entities</span>
+              ) : (
+                <span className="inline-flex flex-wrap gap-1">{d.legalEntities.split(', ').map((n) => <Pill key={n}>{n}</Pill>)}</span>
+              )}
             </td>
             <td>{d.owner}</td>
             <td>
@@ -418,40 +610,57 @@ function Departments() {
             </td>
             <td>
               <div className="flex gap-0.5">
-                <IconButton aria-label={`View ${d.name}`} onClick={() => setViewing(d)}>
+                <IconButton aria-label={`View ${d.name}`} data-action="company.profile.department.view" onClick={() => setViewing(d)}>
                   <Eye size={14} />
                 </IconButton>
-                <IconButton aria-label={`Edit ${d.name}`} onClick={() => guard('department.edit', 'edit department', () => setForm({ mode: 'edit', dept: d }))}>
+                <IconButton aria-label={`Edit ${d.name}`} data-action="company.profile.department.edit" onClick={() => edit(d)}>
                   <Pencil size={14} />
                 </IconButton>
-                <IconButton aria-label={`Delete ${d.name}`} onClick={() => setRows(rows.filter((r) => r.id !== d.id))} className="hover:text-danger">
+                <IconButton
+                  aria-label={`Delete ${d.name}`}
+                  data-action="company.profile.department.delete"
+                  onClick={() => {
+                    if (modeFor(role, 'company.profile.department.delete') === 'denied') return showForbidden('delete department');
+                    guard('department.delete', 'delete department', () => setDeleting(d));
+                  }}
+                  className="hover:text-danger"
+                >
                   <Trash2 size={14} />
                 </IconButton>
               </div>
             </td>
           </tr>
         ))}
-        {!shown.length && <EmptyRow cols={5}>No departments match these filters.</EmptyRow>}
+        {!shown.length && <EmptyRow cols={6}>No departments match these filters.</EmptyRow>}
       </Table>
       <FormModal
         open={!!form}
-        title={form?.mode === 'edit' ? `Edit ${form.dept.name}` : 'Add Department'}
-        description={form?.mode === 'edit' ? 'Update the details for this department' : 'Fill in the details for the new department'}
+        title={form?.mode === 'edit' ? 'Edit Department' : 'Add Department'}
+        description={form?.mode === 'edit' ? 'Update department details' : 'Fill in the details for the new department'}
         submitLabel={form?.mode === 'edit' ? submitLabel(role, 'edit-a-department', 'Save Changes') : 'Add Department'}
-        fields={DEPT_FIELDS}
-        initial={form?.mode === 'edit' ? { name: form.dept.name, type: form.dept.type, structure: form.dept.structure, legalEntities: form.dept.legalEntities === 'All Legal Entities' ? '' : form.dept.legalEntities, owner: form.dept.owner, priority: form.dept.priority } : { name: '', type: '', structure: 'Centralised', legalEntities: '', owner: '', priority: '' }}
+        actionId={form?.mode === 'edit' ? 'company.profile.department.edit' : 'company.profile.department.add'}
+        fields={DEPT_FIELDS(entities.map((e) => e.name))}
+        initial={form?.mode === 'edit' ? { name: form.dept.name, type: form.dept.type, structure: form.dept.structure, legalEntities: form.dept.legalEntities === 'All Legal Entities' ? '' : form.dept.legalEntities, owner: form.dept.owner === '—' ? '' : form.dept.owner, priority: form.dept.priority } : { name: '', type: '', structure: 'Centralised', legalEntities: '', owner: '', priority: 'Medium' }}
+        validate={(v) => {
+          const clash = rows.find((r) => r.name.toLowerCase() === (v.name ?? '').trim().toLowerCase() && (form?.mode !== 'edit' || r.id !== form.dept.id));
+          const e: Record<string, string> = {};
+          if (clash) e.name = 'A department with this name already exists.';
+          if (v.structure === 'Decentralised' && !v.legalEntities) e.legalEntities = 'Map a decentralised department to at least one entity.';
+          return e;
+        }}
         onClose={() => setForm(null)}
         onSubmit={(v) => {
-          const patch = { name: v.name!, type: v.type || 'Other', structure: v.structure as Department['structure'], legalEntities: v.structure === 'Decentralised' && v.legalEntities ? v.legalEntities : 'All Legal Entities', owner: v.owner || '—', priority: v.priority as Department['priority'] };
+          const patch = { name: v.name!.trim(), type: v.type || 'Other', structure: v.structure as Department['structure'], legalEntities: v.structure === 'Decentralised' && v.legalEntities ? v.legalEntities : 'All Legal Entities', owner: v.owner?.trim() || '—', priority: v.priority as Department['priority'] };
           setForm(null);
           if (form?.mode === 'edit') {
             const dept = form.dept;
             withApproval(
               {
+                actionId: 'company.profile.department.edit',
                 taskId: 'edit-a-department',
                 target: `dept:${dept.id}`,
                 title: `Department ${dept.name}`,
-                changes: diff(dept, patch, { name: 'Name', structure: 'Structure', legalEntities: 'Legal entities', owner: 'Owner', priority: 'Priority' }),
+                changes: diff(dept, patch, { name: 'Name', type: 'Type', structure: 'Structure', legalEntities: 'Legal entities', owner: 'Owner', priority: 'Priority' }),
                 action: { kind: 'list.update', list: 'departments', id: dept.id, patch },
               },
               () => {
@@ -461,12 +670,85 @@ function Departments() {
               'edit department',
             );
           } else {
-            setRows([...rows, { id: `d-${Date.now()}`, unread: 0, ...patch }]);
-            toast.success('Department added');
+            const id = deptId(patch.name, rows.map((r) => r.id));
+            const newDept = { id, unread: 0, ...patch };
+            const newFolder = { id: `ef-${id}`, name: patch.name, owner: patch.owner, updatedAt: new Date().toISOString(), items: 0 };
+            withApproval(
+              {
+                actionId: 'company.profile.department.add',
+                target: `dept:${id}`,
+                title: `Add department ${patch.name}`,
+                changes: [{ label: 'Department', to: patch.name }],
+                action: {
+                  kind: 'batch',
+                  actions: [
+                    { kind: 'list.add', list: 'departments', item: newDept as unknown as { id: string } },
+                    { kind: 'list.add', list: 'evidenceFolders', item: newFolder as unknown as { id: string } },
+                  ],
+                },
+              },
+              () => {
+                const st = useApp.getState();
+                setRecords({
+                  departments: [...st.records.departments, newDept],
+                  evidenceFolders: [...st.records.evidenceFolders, newFolder],
+                });
+                toast.success('Department added', `${patch.name} now appears in Discovery, the Evidence Bank and Workspace.`);
+              },
+              'add department',
+            );
           }
         }}
       />
-      <DepartmentDrawer dept={viewing} onClose={() => setViewing(null)} />
+      <DepartmentDrawer dept={viewing} onClose={() => setViewing(null)} onEdit={(d) => { setViewing(null); edit(d); }} />
+      <Modal
+        open={!!deleting}
+        title={`Delete ${deleting?.name ?? ''}?`}
+        onClose={() => setDeleting(null)}
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setDeleting(null)}>Cancel</Button>
+            <Button
+              className="bg-danger! border-danger!"
+              data-action="company.profile.department.delete"
+              disabled={blockers.length > 0}
+              onClick={() => {
+                const d = deleting!;
+                setDeleting(null);
+                withApproval(
+                  {
+                    actionId: 'company.profile.department.delete',
+                    target: `dept:${d.id}`,
+                    title: `Delete department ${d.name}`,
+                    changes: [{ label: 'Department', from: d.name, to: 'Deleted' }],
+                    action: { kind: 'list.remove', list: 'departments', id: d.id },
+                  },
+                  () => {
+                    const st = useApp.getState();
+                    setRecords({
+                      departments: st.records.departments.filter((r) => r.id !== d.id),
+                      evidenceFolders: st.records.evidenceFolders.filter((f) => f.id !== `ef-${d.id}` || st.records.evidenceItems.some((e) => e.folderId === f.id)),
+                      controls: st.records.controls.map((c) => (c.departments.includes(d.id) ? { ...c, departments: c.departments.filter((x) => x !== d.id) } : c)),
+                    });
+                    toast.success('Department deleted', d.name);
+                  },
+                  'delete department',
+                );
+              }}
+            >
+              Delete
+            </Button>
+          </>
+        }
+      >
+        {blockers.length ? (
+          <p className="text-xs text-danger">
+            {deleting?.name} still has {blockers.length} business process{blockers.length === 1 ? '' : 'es'} ({blockers.map((p) => p.name).join(', ')}). Delete or move them first.
+          </p>
+        ) : (
+          <p className="text-xs text-muted">This removes the department and untags it from framework controls. Its evidence files are kept in the Evidence Bank.</p>
+        )}
+      </Modal>
     </div>
   );
 }
@@ -477,6 +759,8 @@ export function CompanyProfilePage() {
   const { companyId = '' } = useParams();
   const company = useCompany(companyId);
   const canSeeEntities = useCan('legalEntity.view');
+  const entities = useApp((s) => s.records.legalEntities);
+  const departments = useApp((s) => s.records.departments);
   const [params, setParams] = useSearchParams();
   const tab = (params.get('tab') as TabKey) || 'overview';
   if (!company) return <PageBody>Company not found.</PageBody>;
@@ -487,16 +771,17 @@ export function CompanyProfilePage() {
       <Heading title={company.name} sub="Company setup, legal structure and departments." />
       <KpiStrip
         items={[
-          { label: 'Legal Entities', value: canSeeEntities ? LEGAL_ENTITIES.length : 0 },
-          { label: 'Departments', value: DEPARTMENTS.length },
-          { label: 'Operating Jurisdiction', value: 1 },
-          { label: 'Industry', value: 1 },
+          { label: 'Legal Entities', value: canSeeEntities ? entities.length : 0 },
+          { label: 'Departments', value: departments.length },
+          { label: 'Operating Jurisdiction', value: split(company.details.jurisdiction).filter((x) => x !== '—').length },
+          { label: 'Industry', value: split(company.details.industry).filter((x) => x !== '—').length },
           { label: 'DPOs', value: <span className="text-xs font-medium text-primary">{dpos}</span> },
           { label: 'Program Owner', value: <span className="text-xs font-medium text-head">{company.programOwner}</span> },
         ]}
       />
       <Tabs
         className="mt-6"
+        actionId="company.profile.tab"
         value={tab}
         onChange={(k) => setParams({ tab: k })}
         tabs={[

@@ -5,14 +5,15 @@ import { Banner, Button, Card, Count, EmptyRow, EmptyState, FilterSelect, FormMo
 import { usePage } from '../../store/ui';
 import { toast } from '../../toast/toast';
 import { useApp, useCurrentUser } from '../../store/app';
-import { CONTROLS, CONTROL_STATUSES, FRAMEWORKS, statusColor } from '../../mock/controls';
-import { DEPARTMENTS, deptById } from '../../mock/companies';
+import { CONTROL_STATUSES, FRAMEWORKS, statusBar, statusColor } from '../../mock/controls';
+import { currentDepartments, deptById } from '../../mock/companies';
 import { BUSINESS_PROCESSES, FEED, MINUTES, VENDORS, type Significance, type Stream } from '../../mock/records';
 import { CASE_LAWS, LAWS, REG_CARDS } from '../../mock/admin';
 import { fmtDate } from '../../lib/util';
 import { FeedRow } from './Dashboard';
 import { vendorReport } from './Registers';
 import { exportControls, exportRopa } from '../../lib/exports';
+import { withApproval } from '../../approvals/run';
 import { downloadStored, exportCsv, exportJson, exportPdf, loadFile, makeWord, parseFileValue, saveFile, type StoredFile } from '../../lib/files';
 
 /* ---------------- Reports ---------------- */
@@ -23,11 +24,16 @@ export function ReportsPage() {
   const [q, setQ] = useState('');
   const [fw, setFw] = useState('');
   const [status, setStatus] = useState('');
-  const rows = CONTROLS.filter((c) => `${c.id} ${c.title}`.toLowerCase().includes(q.toLowerCase()) && (!fw || c.framework === fw) && (!status || c.status === status));
+  const controls = useApp((st) => st.records.controls);
+  const rows = controls.filter((c) => `${c.id} ${c.title}`.toLowerCase().includes(q.toLowerCase()) && (!fw || c.laws.includes(fw)) && (!status || c.status === status));
+  const [pageState, setPage] = useState(1);
+  const pages = Math.max(1, Math.ceil(rows.length / 10));
+  const page = Math.min(pageState, pages);
   const exportControlsCsv = () => exportControls(rows, 'Controls compliance.csv');
   return (
     <PageBody wide>
       <Tabs
+        actionId="risk.reports.tab"
         value={tab}
         onChange={setTab}
         tabs={[
@@ -40,31 +46,56 @@ export function ReportsPage() {
       <div className="mt-6">
         {tab === 'controls' && (
           <>
-            <Heading title="Controls Detail" sub={`${CONTROLS.length} controls`} />
+            <Heading title="Controls Detail" sub={`${controls.length} controls`} />
             <div className="mb-3 flex flex-wrap items-center gap-2">
-              <SearchInput placeholder="Search controls..." value={q} onChange={(e) => setQ(e.target.value)} className="w-64" />
-              <FilterSelect label="Framework" options={FRAMEWORKS} value={fw} onChange={setFw} />
-              <FilterSelect label="Status" options={CONTROL_STATUSES} value={status} onChange={setStatus} />
-              <Count shown={rows.length} total={CONTROLS.length} />
+              <SearchInput data-action="risk.reports.controls.search" placeholder="Search controls..." value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} className="w-64" />
+              <FilterSelect data-action="risk.reports.controls.filterFramework" label="Framework" options={FRAMEWORKS} value={fw} onChange={(v) => { setFw(v); setPage(1); }} />
+              <FilterSelect data-action="risk.reports.controls.filterStatus" label="Status" options={CONTROL_STATUSES} value={status} onChange={(v) => { setStatus(v); setPage(1); }} />
+              <Count shown={rows.length} total={controls.length} />
               <div className="flex-1" />
-              <Button onClick={exportControlsCsv}>
+              <Button
+                data-action="risk.reports.controls.exportCsv"
+                onClick={() =>
+                  withApproval(
+                    { actionId: 'risk.reports.controls.exportCsv', kind: 'export', target: 'reports:controls-csv', title: 'Export Controls Compliance CSV', changes: [], action: { kind: 'pass.grant' } },
+                    exportControlsCsv,
+                    'export controls CSV',
+                  )
+                }
+              >
                 <Download size={13} /> Export CSV
               </Button>
             </div>
-            <Table head={['Control ID', 'Title', 'Framework', 'Category', 'Status', 'Last updated']}>
-              {rows.slice(0, 60).map((c) => (
+            <Table head={['Control ID', 'Title', 'Framework', 'Category', 'Status', 'Last Updated']}>
+              {rows.slice((page - 1) * 10, page * 10).map((c) => (
                 <tr key={c.category + c.id}>
-                  <td className="font-mono text-[11px] text-muted">{c.id}</td>
-                  <td className="text-head">{c.title}</td>
-                  <td>{c.framework}</td>
+                  <td className="relative font-mono text-[11px] text-muted">
+                    <span className={clsx('absolute top-0 bottom-0 left-0 w-[3px]', c.status === 'Not Started' ? 'bg-muted' : statusBar[c.status])} />
+                    {c.id}
+                  </td>
+                  <td className="text-head" title={c.title}>{c.subCategory.slice(c.subCategory.indexOf(' ') + 1)}</td>
+                  <td className="whitespace-nowrap">{c.laws[0] ?? '—'}</td>
                   <td>{c.category}</td>
-                  <td className={clsx('font-medium', statusColor[c.status])}>{c.status}</td>
-                  <td className="text-muted">{fmtDate(c.updatedAt)}</td>
+                  <td className={clsx('font-semibold whitespace-nowrap uppercase text-[10.5px]', statusColor[c.status])}>{c.status}</td>
+                  <td className="whitespace-nowrap text-muted">{fmtDate(c.updatedAt)}</td>
                 </tr>
               ))}
               {!rows.length && <EmptyRow cols={6}>No controls match.</EmptyRow>}
             </Table>
-            {rows.length > 60 && <p className="mt-2 text-[11px] text-muted">Showing first 60 rows. Export CSV for the full list.</p>}
+            {rows.length > 0 && (
+              <div className="mt-3 flex items-center justify-between text-[11px] text-muted">
+                <span>Page {page} of {pages} ({rows.length} total)</span>
+                <div className="flex items-center gap-1">
+                  <Button size="sm" variant="outline" data-action="risk.reports.controls.paginate" disabled={page === 1} onClick={() => setPage(page - 1)}>Prev</Button>
+                  {Array.from({ length: pages }, (_, i) => i + 1)
+                    .filter((n) => n >= Math.max(1, Math.min(page - 2, pages - 4)) && n <= Math.max(5, Math.min(pages, page + 2)))
+                    .map((n) => (
+                      <Button key={n} size="sm" data-action="risk.reports.controls.paginate" variant={n === page ? 'primary' : 'outline'} onClick={() => setPage(n)}>{n}</Button>
+                    ))}
+                  <Button size="sm" variant="outline" data-action="risk.reports.controls.paginate" disabled={page === pages} onClick={() => setPage(page + 1)}>Next</Button>
+                </div>
+              </div>
+            )}
           </>
         )}
         {tab === 'processes' && <ProcessesReport />}
@@ -84,7 +115,18 @@ export function ReportsPage() {
                     <Pill tone="grey">{v.documents.length ? 'IN REVIEW' : 'NOT ASSESSED'}</Pill>
                   </td>
                   <td>
-                    <Button size="sm" variant="outline" onClick={() => vendorReport(v)}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      data-action="risk.reports.vendors.exportPdf"
+                      onClick={() =>
+                        withApproval(
+                          { actionId: 'risk.reports.vendors.exportPdf', kind: 'export', target: `reports:vendor:${v.id}`, title: `Download report for ${v.name}`, changes: [], action: { kind: 'pass.grant' } },
+                          () => vendorReport(v),
+                          'download vendor report',
+                        )
+                      }
+                    >
                       <Download size={12} /> Download PDF
                     </Button>
                   </td>
@@ -103,7 +145,7 @@ export function ReportsPage() {
 function ProcessesReport() {
   const processes = useApp((st) => st.processes);
   const [open, setOpen] = useState<string | null>(null);
-  const depts = DEPARTMENTS.filter((d) => processes.some((p) => p.department === d.id));
+  const depts = currentDepartments().filter((d) => processes.some((p) => p.department === d.id));
   return (
     <>
       <Heading
@@ -113,9 +155,28 @@ function ProcessesReport() {
           <Menu
             label="Actions"
             align="right"
+            actionId="risk.reports.ropa.actionsMenu"
             items={[
-              { label: 'Export Excel (ROPA)', onClick: () => exportRopa(processes, 'xlsx') },
-              { label: 'Export CSV (ROPA)', onClick: () => exportRopa(processes, 'csv') },
+              {
+                label: 'Export Excel (ROPA)',
+                actionId: 'risk.reports.ropa.export',
+                onClick: () =>
+                  withApproval(
+                    { actionId: 'risk.reports.ropa.export', kind: 'export', target: 'reports:ropa-xlsx', title: 'Export ROPA Excel', changes: [], action: { kind: 'pass.grant' } },
+                    () => exportRopa(processes, 'xlsx'),
+                    'export ROPA Excel',
+                  ),
+              },
+              {
+                label: 'Export CSV (ROPA)',
+                actionId: 'risk.reports.ropa.export',
+                onClick: () =>
+                  withApproval(
+                    { actionId: 'risk.reports.ropa.export', kind: 'export', target: 'reports:ropa-csv', title: 'Export ROPA CSV', changes: [], action: { kind: 'pass.grant' } },
+                    () => exportRopa(processes, 'csv'),
+                    'export ROPA CSV',
+                  ),
+              },
             ]}
           />
         }
@@ -151,12 +212,18 @@ function ProcessesReport() {
                             <Button
                               size="sm"
                               variant="outline"
+                              data-action="risk.reports.ropa.export"
                               onClick={() =>
-                                exportPdf(`${p.name} - ROPA.pdf`, `${p.name} — Business Process Record`, [
-                                  `Department: ${d.name}`, `Owner: ${p.owner}`, `Status: ${p.status}`, `Risk: ${p.risk}`, `Revalidation: ${p.revalidation}`, '',
-                                  `Purpose of processing: ${p.purpose || '—'}`, `Legal basis: ${p.legalBasis || '—'}`, `Data subjects: ${p.dataSubjects || '—'}`, `Personal data categories: ${p.dataCategories || '—'}`, `Retention period: ${p.retention || '—'}`,
-                                  ...(p.pia ? ['', 'PRIVACY IMPACT ASSESSMENT', `Necessity: ${p.pia.necessity}`, `Risks: ${p.pia.risks}`, `Mitigations: ${p.pia.mitigations}`, `Outcome: ${p.pia.outcome}`] : []),
-                                ])
+                                withApproval(
+                                  { actionId: 'risk.reports.ropa.export', kind: 'export', target: `reports:ropa-pdf:${p.id}`, title: `Download ROPA PDF for ${p.name}`, changes: [], action: { kind: 'pass.grant' } },
+                                  () =>
+                                    exportPdf(`${p.name} - ROPA.pdf`, `${p.name} — Business Process Record`, [
+                                      `Department: ${d.name}`, `Owner: ${p.owner}`, `Status: ${p.status}`, `Risk: ${p.risk}`, `Revalidation: ${p.revalidation}`, '',
+                                      `Purpose of processing: ${p.purpose || '—'}`, `Legal basis: ${p.legalBasis || '—'}`, `Data subjects: ${p.dataSubjects || '—'}`, `Personal data categories: ${p.dataCategories || '—'}`, `Retention period: ${p.retention || '—'}`,
+                                      ...(p.pia ? ['', 'PRIVACY IMPACT ASSESSMENT', `Necessity: ${p.pia.necessity}`, `Risks: ${p.pia.risks}`, `Mitigations: ${p.pia.mitigations}`, `Outcome: ${p.pia.outcome}`] : []),
+                                    ]),
+                                  'download ROPA PDF',
+                                )
                               }
                             >
                               <Download size={12} /> Download PDF
@@ -179,25 +246,25 @@ function ProcessesReport() {
 function MinutesReport() {
   const [forDept, setForDept] = useState<string | null>(null);
   const [made, setMade] = useState<Record<string, StoredFile[]>>({});
-  const dept = DEPARTMENTS.find((d) => d.id === forDept);
+  const dept = currentDepartments().find((d) => d.id === forDept);
   return (
     <>
       <Heading title="Minutes of Meeting" sub="Select a department to generate or view Minutes of Meeting reports." />
-      <p className="mb-2 text-xs text-muted">{DEPARTMENTS.length} Departments</p>
+      <p className="mb-2 text-xs text-muted">{currentDepartments().length} Departments</p>
       <Table head={['Department', 'POC', 'Actions']}>
-        {DEPARTMENTS.map((d) => (
+        {currentDepartments().map((d) => (
           <tr key={d.id}>
             <td className="font-medium text-head">
               {d.name}
               {(made[d.id] ?? []).map((f) => (
-                <button key={f.id} className="mt-1 flex items-center gap-1 text-[11px] font-normal text-primary hover:underline" onClick={() => void downloadStored(f)}>
+                <button key={f.id} data-action="risk.reports.mom.download" className="mt-1 flex items-center gap-1 text-[11px] font-normal text-primary hover:underline" onClick={() => void downloadStored(f)}>
                   <FileText size={11} /> {f.name}
                 </button>
               ))}
             </td>
             <td className="text-muted">—</td>
             <td>
-              <Button size="sm" variant="outline" onClick={() => setForDept(d.id)}>
+              <Button size="sm" variant="outline" data-action="risk.reports.mom.openModal" onClick={() => setForDept(d.id)}>
                 Generate MoM
               </Button>
             </td>
@@ -209,6 +276,7 @@ function MinutesReport() {
         title={`Generate MoM — ${dept?.name ?? ''}`}
         description="Upload the meeting transcript or notes. The AI agent drafts the minutes as a Word document."
         submitLabel="Generate"
+        actionId="risk.reports.mom.generate"
         fields={[
           { key: 'date', label: 'Meeting date', required: true, type: 'date' },
           { key: 'attendees', label: 'Attendees', placeholder: 'Comma-separated, optional' },
@@ -277,12 +345,34 @@ function AuditTrail() {
     <>
       <p className="mt-4 mb-4 text-xs text-muted">Immutable security and business events with request-level traceability.</p>
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <Segmented value={outcome} onChange={setOutcome} options={['All outcomes', 'Success', 'Failure', 'Denied', 'Partial'].map((k) => ({ key: k, label: k }))} />
+        <Segmented actionId="trust.complianceLog.auditFilter" value={outcome} onChange={setOutcome} options={['All outcomes', 'Success', 'Failure', 'Denied', 'Partial'].map((k) => ({ key: k, label: k }))} />
         <span className="ml-auto" />
-        <Button variant="outline" size="sm" onClick={() => exportCsv('audit-trail.csv', [['Time', 'Event', 'Entity', 'Entity ID', 'Outcome', 'Actor', 'Service', 'Request'], ...rows.map(({ f, ev, out }) => [f.at, ev[0], ev[1], ev[2], out, f.actor, ev[3], requestId(f.id)])])}>
+        <Button
+          variant="outline"
+          size="sm"
+          data-action="trust.complianceLog.exportCsv"
+          onClick={() =>
+            withApproval(
+              { actionId: 'trust.complianceLog.exportCsv', kind: 'export', target: 'audit-trail:csv', title: 'Export audit trail CSV', changes: [], action: { kind: 'pass.grant' } },
+              () => exportCsv('audit-trail.csv', [['Time', 'Event', 'Entity', 'Entity ID', 'Outcome', 'Actor', 'Service', 'Request'], ...rows.map(({ f, ev, out }) => [f.at, ev[0], ev[1], ev[2], out, f.actor, ev[3], requestId(f.id)])]),
+              'export audit trail CSV',
+            )
+          }
+        >
           CSV
         </Button>
-        <Button variant="outline" size="sm" onClick={() => exportJson('audit-trail.json', rows.map(({ f, ev, out }) => ({ time: f.at, event: ev[0], entity: ev[1], entityId: ev[2], outcome: out, actor: f.actor, service: ev[3], request: requestId(f.id), detail: f.text })))}>
+        <Button
+          variant="outline"
+          size="sm"
+          data-action="trust.complianceLog.exportJson"
+          onClick={() =>
+            withApproval(
+              { actionId: 'trust.complianceLog.exportJson', kind: 'export', target: 'audit-trail:json', title: 'Export audit trail JSON', changes: [], action: { kind: 'pass.grant' } },
+              () => exportJson('audit-trail.json', rows.map(({ f, ev, out }) => ({ time: f.at, event: ev[0], entity: ev[1], entityId: ev[2], outcome: out, actor: f.actor, service: ev[3], request: requestId(f.id), detail: f.text }))),
+              'export audit trail JSON',
+            )
+          }
+        >
           JSON
         </Button>
       </div>
@@ -331,6 +421,7 @@ export function ComplianceLogPage() {
   return (
     <PageBody>
       <Segmented
+        actionId="trust.complianceLog.mode"
         value={mode}
         onChange={setMode}
         options={[
@@ -344,10 +435,10 @@ export function ComplianceLogPage() {
       <>
       <p className="mt-4 mb-4 text-xs text-muted">A record of every compliance activity in this company — evidence, assessments, gaps, vendors and policies — captured automatically as work happens.</p>
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <SearchInput placeholder="Search entries..." value={q} onChange={(e) => setQ(e.target.value)} className="w-64" />
-        <FilterSelect label="Stream" options={STREAMS} value={stream} onChange={setStream} />
-        <FilterSelect label="Significance" options={['High', 'Medium', 'Low']} value={sig} onChange={setSig} />
-        <FilterSelect label="Outcome" options={['Success', 'Rejected', 'Pending', 'Queued']} value={outcome} onChange={setOutcome} />
+        <SearchInput data-action="trust.complianceLog.search" placeholder="Search entries..." value={q} onChange={(e) => setQ(e.target.value)} className="w-64" />
+        <FilterSelect data-action="trust.complianceLog.filterStream" label="Stream" options={STREAMS} value={stream} onChange={setStream} />
+        <FilterSelect data-action="trust.complianceLog.filterSignificance" label="Significance" options={['High', 'Medium', 'Low']} value={sig} onChange={setSig} />
+        <FilterSelect data-action="trust.complianceLog.filterOutcome" label="Outcome" options={['Success', 'Rejected', 'Pending', 'Queued']} value={outcome} onChange={setOutcome} />
         <span className="text-xs text-muted">{rows.length} entries</span>
       </div>
       {groups.map(([day, items]) => (
@@ -380,13 +471,23 @@ function Playground() {
       <Banner tone="amber">Test and validate tools before their data goes live — results are not saved.</Banner>
       <div className="flex gap-2">
         {['Control Mapping', 'Gap Analysis', 'Case Law Summary'].map((t) => (
-          <button key={t} onClick={() => { setTool(t); setOut(''); }} className={clsx('rounded-sm border px-3 py-1.5', tool === t ? 'border-primary bg-primary-soft text-primary' : 'border-hair text-head')}>
+          <button key={t} data-action="trust.regulatory.selectTool" onClick={() => { setTool(t); setOut(''); }} className={clsx('rounded-sm border px-3 py-1.5', tool === t ? 'border-primary bg-primary-soft text-primary' : 'border-hair text-head')}>
             {t}
           </button>
         ))}
       </div>
       <Textarea placeholder={tool === 'Case Law Summary' ? 'Paste a judgment or its CELEX number…' : 'Paste a questionnaire answer or process description…'} value={input} onChange={(e) => setInput(e.target.value)} className="min-h-[100px]" />
-      <Button disabled={!input.trim()} onClick={() => setOut(tool === 'Control Mapping' ? 'Mapped to 1.2 (DPO appointment), 7.1 (Notice content). Confidence: medium.' : tool === 'Gap Analysis' ? 'Partially Compliant: the practice is described but no supporting document is referenced.' : 'Principle: consent must be specific and informed. Articles cited: 4(11), 7.')}>
+      <Button
+        disabled={!input.trim()}
+        data-action="trust.regulatory.copilot.run"
+        onClick={() =>
+          withApproval(
+            { actionId: 'trust.regulatory.copilot.run', kind: 'agent', target: `copilot:${tool}`, title: `Run AI Copilot (${tool})`, changes: [], action: { kind: 'pass.grant' } },
+            () => setOut(tool === 'Control Mapping' ? 'Mapped to 1.2 (DPO appointment), 7.1 (Notice content). Confidence: medium.' : tool === 'Gap Analysis' ? 'Partially Compliant: the practice is described but no supporting document is referenced.' : 'Principle: consent must be specific and informed. Articles cited: 4(11), 7.'),
+            'run AI copilot',
+          )
+        }
+      >
         Run
       </Button>
       {out && <div className="rounded-sm border border-hair bg-soft/50 p-3 text-head">{out}</div>}
@@ -416,7 +517,7 @@ export function RegulatoryPage() {
             </div>
             <div className="px-4 py-4">
               <p className="text-xs text-muted">{c.body}</p>
-              <Button variant="outline" className="mt-4" disabled={c.locked} onClick={() => setOpen(c.key)}>
+              <Button variant="outline" data-action="trust.regulatory.openTool" className="mt-4" disabled={c.locked} onClick={() => setOpen(c.key)}>
                 Open
               </Button>
             </div>
@@ -442,7 +543,18 @@ export function RegulatoryPage() {
                   ) : unlocked ? (
                     <Pill tone="green">View only</Pill>
                   ) : (
-                    <Button size="sm" variant="outline" onClick={() => toast.success('Unlock requested', `An administrator will review access to ${l.name} for ${user.name.split(' ')[0]}.`)}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      data-action="trust.regulatory.law.requestUnlock"
+                      onClick={() =>
+                        withApproval(
+                          { actionId: 'trust.regulatory.law.requestUnlock', kind: 'send', target: `law-unlock:${l.id}`, title: `Request unlock for ${l.name}`, changes: [], action: { kind: 'pass.grant' } },
+                          () => toast.success('Unlock requested', `An administrator will review access to ${l.name} for ${user.name.split(' ')[0]}.`),
+                          'request regulation unlock',
+                        )
+                      }
+                    >
                       <Lock size={12} /> Request unlock
                     </Button>
                   )}
@@ -469,7 +581,7 @@ export function RegulatoryPage() {
         {FRAMEWORKS.map((f) => (
           <div key={f} className="flex justify-between border-b border-hair py-2.5 text-xs last:border-0">
             <span className="font-medium text-head">{f}</span>
-            <span className="text-muted">{CONTROLS.filter((c) => c.framework === f).length} mapped controls</span>
+            <span className="text-muted">{useApp.getState().records.controls.filter((c) => c.laws.includes(f)).length} mapped controls</span>
           </div>
         ))}
       </Modal>

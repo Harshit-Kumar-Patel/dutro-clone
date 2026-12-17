@@ -83,18 +83,24 @@ export interface Department {
 }
 
 export const DEPARTMENTS: Department[] = [
-  { id: 'engineering', name: 'Engineering', type: 'Engineering', structure: 'Centralised', owner: 'Jonas Silva', priority: 'High', unread: 3 },
-  { id: 'finance', name: 'Finance', type: 'Finance', structure: 'Centralised', owner: 'Ines Novak', priority: 'Medium', unread: 0 },
-  { id: 'hr', name: 'HR', type: 'HR', structure: 'Centralised', owner: 'Lena Lind', priority: 'High', unread: 1 },
-  { id: 'it-security', name: 'IT Security', type: 'IT & Security', structure: 'Centralised', owner: 'Omar Haddad', priority: 'High', unread: 0 },
-  { id: 'legal', name: 'Legal', type: 'Legal & Compliance', structure: 'Centralised', owner: 'Clara Rossi', priority: 'Medium', unread: 2 },
-  { id: 'marketing', name: 'Marketing', type: 'Marketing', structure: 'Decentralised', owner: 'Felix Berg', priority: 'Medium', unread: 0 },
-  { id: 'operations', name: 'Operations', type: 'Operations', structure: 'Centralised', owner: 'Nadia Mensah', priority: 'Low', unread: 0 },
-  { id: 'support', name: 'Customer Support', type: 'Customer Support', structure: 'Decentralised', owner: 'Hugo Duarte', priority: 'Medium', unread: 0 },
-  { id: 'procurement', name: 'Procurement', type: 'Other', structure: 'Centralised', owner: 'Aiko Tanaka', priority: 'Low', unread: 0 },
+  { id: 'admin', name: 'Admin', type: 'Other', structure: 'Centralised', owner: '—', priority: 'High', unread: 0 },
+  { id: 'finance', name: 'Finance', type: 'Finance', structure: 'Centralised', owner: 'Ines Novak', priority: 'High', unread: 3 },
+  { id: 'hr', name: 'HR', type: 'HR', structure: 'Centralised', owner: 'Lena Lind', priority: 'High', unread: 2 },
+  { id: 'marketing', name: 'Marketing', type: 'Marketing', structure: 'Decentralised', owner: '—', priority: 'Medium', unread: 0 },
+  { id: 'operations', name: 'Operations', type: 'Operations', structure: 'Centralised', owner: 'Nadia Mensah', priority: 'Medium', unread: 0 },
 ];
 
-export const deptById = (id: string) => DEPARTMENTS.find((d) => d.id === id);
+/** Legal entities a department belongs to, where not all of them. */
+export const DEPT_ENTITIES: Record<string, string> = { marketing: 'Test Corp US' };
+
+/** Where the current departments live (the app store registers itself here, so added and renamed departments are found). */
+let deptSource: () => Department[] = () => DEPARTMENTS;
+export const setDepartmentSource = (fn: () => Department[]) => {
+  deptSource = fn;
+};
+/** The company's current departments, as saved. Use `useApp((s) => s.records.departments)` in components so they re-render. */
+export const currentDepartments = () => deptSource();
+export const deptById = (id: string) => deptSource().find((d) => d.id === id) ?? DEPARTMENTS.find((d) => d.id === id);
 
 export interface LegalEntity {
   id: string;
@@ -111,6 +117,8 @@ export interface LegalEntity {
   standards?: string[];
   /** For reference only; access is assigned in Administration › Users. */
   owner?: string;
+  /** US states covered, when the jurisdictions include the United States. */
+  usStates?: string[];
 }
 
 /** Option lists copied from the live product's Company Profile forms. */
@@ -119,17 +127,16 @@ export const BUSINESS_MODELS = ['B2B (Business to Business)', 'B2C (Business to 
 export const SPECIAL_CATEGORY_DATA = ["Children's & Minors' Data Privacy", 'Employment & HR Data', 'Biometric Data', 'Education & Student Data', 'Health & Medical Data', 'Data Localization & Cross-Border Transfer Rules', 'Other Sector-Specific'] as const;
 export const INDUSTRIES = ['Healthcare', 'Financial Services & Banking', 'Insurance', 'Telecommunications', 'Cybersecurity', 'Artificial Intelligence', 'Digital Platforms & Online Services', 'Energy & Utilities', 'Automotive & Connected Vehicles', 'Government & Public Sector', 'Marketing, Advertising & Adtech', 'Research, Clinical Trials & Genomics', 'Education', 'Retail & E-commerce'] as const;
 export const JURISDICTION_OPTIONS = ['India', 'European Union', 'United Kingdom', 'United States of America', 'Alabama (US)', 'California (US)', 'Colorado (US)', 'Virginia (US)', 'Canada', 'Mexico', 'Brazil', 'Singapore', 'Australia', 'Japan', 'United Arab Emirates', 'Saudi Arabia'] as const;
+/** US states offered when an entity's jurisdictions include the United States. */
+export const US_STATES = ['Alabama', 'Alaska', 'Arizona', 'Arkansas', 'California', 'Colorado', 'Connecticut', 'Delaware', 'Florida', 'Georgia', 'Hawaii', 'Idaho', 'Illinois', 'Indiana', 'Iowa', 'Kansas', 'Kentucky', 'Louisiana', 'Maine', 'Maryland', 'Massachusetts', 'Michigan', 'Minnesota', 'Mississippi', 'Missouri', 'Montana', 'Nebraska', 'Nevada', 'New Hampshire', 'New Jersey', 'New Mexico', 'New York', 'North Carolina', 'North Dakota', 'Ohio', 'Oklahoma', 'Oregon', 'Pennsylvania', 'Rhode Island', 'South Carolina', 'South Dakota', 'Tennessee', 'Texas', 'Utah', 'Vermont', 'Virginia', 'Washington', 'West Virginia', 'Wisconsin', 'Wyoming'] as const;
+
 export const DATA_PROTECTION_REGULATIONS = ['Digital Personal Data Protection Act (DPDPA) 2023', 'Digital Personal Data Protection Rules 2025', 'General Data Protection Regulation (GDPR)', 'UK GDPR & Data Protection Act 2018', 'California Consumer Privacy Act (CCPA) 2018', 'California Privacy Rights Act (CPRA) 2023', 'Alabama Personal Data Protection Act', 'Mexico LFPDPPP 2025', 'PIPEDA (Canada)', 'LGPD (Brazil)', 'PDPA (Singapore)'] as const;
 export const SECTORAL_REGULATIONS = ['IRDAI Information and Cyber Security Guidelines 2023', 'RBI Master Direction on IT Governance 2023', 'SEBI Cybersecurity and Cyber Resilience Framework', 'HIPAA', 'GLBA', 'FERPA', 'COPPA', 'PCI DSS'] as const;
 export const STANDARDS = ['DPDPA 2023 – Employer-Employee Data Processing', 'ISO/IEC 27001:2022', 'ISO/IEC 27701:2019', 'SOC 2 Type II', 'NIST Privacy Framework', 'NIST CSF 2.0'] as const;
 export const DEPARTMENT_TYPES = ['HR', 'Engineering', 'Finance', 'IT & Security', 'Legal & Compliance', 'Marketing', 'Operations', 'Customer Support', 'Business Development', 'Data Analytics', 'Product', 'Other'] as const;
 
 export const LEGAL_ENTITIES: LegalEntity[] = [
-  { id: 'le-1', name: 'Test Corp Holdings', country: 'India', type: 'Parent Entity', jurisdictions: ['India'], registration: 'REG-0001', regulations: ['Digital Personal Data Protection Act (DPDPA) 2023', 'Digital Personal Data Protection Rules 2025'], sectoral: ['IRDAI Information and Cyber Security Guidelines 2023'], standards: ['DPDPA 2023 – Employer-Employee Data Processing'] },
-  { id: 'le-2', name: 'Test Corp Europe B.V.', country: 'Netherlands', type: 'Subsidiary', jurisdictions: ['European Union'], registration: 'REG-0002', regulations: ['General Data Protection Regulation (GDPR)'], standards: ['ISO/IEC 27701:2019'] },
-  { id: 'le-3', name: 'Test Corp UK Ltd', country: 'United Kingdom', type: 'Subsidiary', jurisdictions: ['United Kingdom'], registration: 'REG-0003', regulations: ['UK GDPR & Data Protection Act 2018'] },
-  { id: 'le-4', name: 'Test Corp Inc.', country: 'United States', type: 'Subsidiary', jurisdictions: ['Alabama (US)', 'California (US)', 'Colorado (US)'], registration: 'REG-0004', regulations: ['California Consumer Privacy Act (CCPA) 2018', 'California Privacy Rights Act (CPRA) 2023', 'Alabama Personal Data Protection Act'], sectoral: ['HIPAA', 'GLBA'], standards: ['SOC 2 Type II', 'NIST Privacy Framework'] },
-  { id: 'le-5', name: 'Test Corp Health Pvt Ltd', country: 'India', type: 'Subsidiary', jurisdictions: ['India'], registration: 'REG-0005', regulations: ['Digital Personal Data Protection Act (DPDPA) 2023'] },
-  { id: 'le-6', name: 'Test Corp GmbH', country: 'Germany', type: 'Subsidiary', jurisdictions: ['European Union'], registration: 'REG-0006', regulations: ['General Data Protection Regulation (GDPR)'] },
-  { id: 'le-7', name: 'Test Corp Pte Ltd', country: 'Singapore', type: 'Subsidiary', jurisdictions: ['Singapore'], registration: 'REG-0007', regulations: ['PDPA (Singapore)'] },
+  { id: 'le-1', name: 'Test Corp', country: 'India', type: 'Parent Entity', jurisdictions: ['India'], registration: 'REG-0001', owner: 'Maya Fischer', regulations: ['Digital Personal Data Protection Act (DPDPA) 2023', 'Digital Personal Data Protection Rules 2025'], sectoral: ['IRDAI Information and Cyber Security Guidelines 2023'], standards: ['DPDPA 2023 – Employer-Employee Data Processing'] },
+  { id: 'le-2', name: 'Test Corp US', country: 'United States', type: 'Subsidiary', jurisdictions: ['Alabama (US)', 'California (US)', 'United States of America'], usStates: ['Alabama', 'California'], registration: 'REG-0002', regulations: ['California Consumer Privacy Act (CCPA) 2018', 'California Privacy Rights Act (CPRA) 2023', 'Alabama Personal Data Protection Act'], sectoral: ['HIPAA'], standards: ['SOC 2 Type II', 'ISO/IEC 27701:2019', 'NIST Privacy Framework'], owner: 'Ines Novak' },
+  { id: 'le-3', name: 'Test Corp Mexico', country: 'Mexico', type: 'Subsidiary', jurisdictions: ['Mexico'], registration: 'REG-0003', regulations: ['Mexico LFPDPPP 2025'] },
 ];

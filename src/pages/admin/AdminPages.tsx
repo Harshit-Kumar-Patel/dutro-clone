@@ -11,6 +11,7 @@ import { COMPANIES, PROJECTS, companyById, type Project } from '../../mock/compa
 import { USERS, userById, type User } from '../../mock/users';
 import { fmtDate, relTime, uid } from '../../lib/util';
 import { useApprovals, useReviewUi } from '../../approvals/store';
+import { withApproval } from '../../approvals/run';
 import { StatusPill } from '../../approvals/ReviewDrawer';
 import { UserAccess, assignmentsOf } from './UserAccess';
 
@@ -32,7 +33,7 @@ function SignupRequests() {
           </td>
           <td className="text-right">
             {r.status === 'Pending' && (
-              <Button size="sm" variant="outline">
+              <Button size="sm" variant="outline" data-action="admin.panel.signup.approve" onClick={(e) => { e.stopPropagation(); open(r.id); }}>
                 Review
               </Button>
             )}
@@ -60,8 +61,8 @@ function CompaniesTab() {
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <SearchInput placeholder="Search companies..." value={q} onChange={(e) => setQ(e.target.value)} className="w-64" />
-        <FilterSelect label="Project" options={PROJECTS.map((p) => p.name)} value={project} onChange={setProject} />
+        <SearchInput data-action="admin.panel.companies.search" placeholder="Search companies..." value={q} onChange={(e) => setQ(e.target.value)} className="w-64" />
+        <FilterSelect data-action="admin.panel.companies.filterProject" label="Project" options={PROJECTS.map((p) => p.name)} value={project} onChange={setProject} />
         <Count shown={rows.length} total={COMPANIES.length} noun="companies" />
       </div>
       <Banner icon={<Info size={14} />} className="mb-3">
@@ -81,6 +82,7 @@ function CompaniesTab() {
                 <Button
                   size="sm"
                   variant="outline"
+                  data-action="admin.panel.companies.switch"
                   onClick={() => {
                     setCompany(c.id);
                     nav(`/c/${c.id}/profile`);
@@ -123,13 +125,13 @@ function RequestedBy({ name, role, email }: { name: string; role: string; email:
   );
 }
 
-function Actions({ onApprove, onReject }: { onApprove: () => void; onReject: () => void }) {
+function Actions({ onApprove, onReject, actionId }: { onApprove: () => void; onReject: () => void; actionId?: string }) {
   return (
     <div className="flex gap-1.5">
-      <Button size="sm" onClick={onApprove}>
+      <Button size="sm" data-action={actionId} onClick={onApprove}>
         Approve
       </Button>
-      <Button size="sm" variant="outline" onClick={onReject}>
+      <Button size="sm" variant="outline" data-action={actionId} onClick={onReject}>
         Reject
       </Button>
     </div>
@@ -161,7 +163,7 @@ function ApprovalsTab() {
     <>
       <div className="mb-4 inline-flex rounded-sm border border-hair bg-card p-0.5">
         {subTabs.map(([k, l]) => (
-          <button key={k} onClick={() => setSub(k)} className={clsx('rounded-[3px] px-3 py-1.5 text-xs', sub === k ? 'bg-soft font-semibold text-head' : 'text-muted hover:text-head')}>
+          <button key={k} data-action="admin.panel.approvals.subTab" onClick={() => setSub(k)} className={clsx('rounded-[3px] px-3 py-1.5 text-xs', sub === k ? 'bg-soft font-semibold text-head' : 'text-muted hover:text-head')}>
             {l}
           </button>
         ))}
@@ -180,7 +182,7 @@ function ApprovalsTab() {
               <div className="text-[13px] font-semibold text-head">Onboard a new client</div>
               <div className="text-xs text-muted">Register an identity provider so a client's staff can sign in with company SSO.</div>
             </div>
-            <Button onClick={() => setOnboarding(true)}>Onboard new client</Button>
+            <Button data-action="admin.panel.sso.onboard" onClick={() => setOnboarding(true)}>Onboard new client</Button>
           </Card>
           <Table head={['Organization', 'Domain', 'Contact', 'Status']}>
             {ssoOrgs.map((o) => (
@@ -193,7 +195,7 @@ function ApprovalsTab() {
                 <td>
                   <span className="inline-flex items-center gap-2">
                     <Pill tone={o.status === 'Active' ? 'green' : 'grey'}>{o.status}</Pill>
-                    <Button size="sm" variant="ghost" onClick={() => useApp.setState({ ssoOrgs: ssoOrgs.map((x) => (x.id === o.id ? { ...x, status: x.status === 'Active' ? 'Disabled' : 'Active' } : x)) })}>
+                    <Button size="sm" variant="ghost" data-action="admin.panel.sso.toggle" onClick={() => useApp.setState({ ssoOrgs: ssoOrgs.map((x) => (x.id === o.id ? { ...x, status: x.status === 'Active' ? 'Disabled' : 'Active' } : x)) })}>
                       {o.status === 'Active' ? 'Disable' : 'Enable'}
                     </Button>
                   </span>
@@ -206,6 +208,7 @@ function ApprovalsTab() {
             title="Onboard new client"
             description="Staff whose email ends in this domain can then use Continue with company SSO on the sign-in page."
             submitLabel="Onboard client"
+            actionId="admin.panel.sso.onboard"
             initial={{ org: '', domain: '', protocol: 'OIDC', issuer: '', clientId: '', contact: '' }}
             fields={[
               { key: 'org', label: 'Organization', required: true },
@@ -235,6 +238,7 @@ function ApprovalsTab() {
       {(sub === 'laws' || sub === 'access') && (
         <div className="mb-4 flex flex-wrap items-start gap-4">
           <Segmented
+            actionId="admin.caseLaws.filterDecision"
             value={decision}
             onChange={setDecision}
             options={[
@@ -265,14 +269,27 @@ function ApprovalsTab() {
                 <td>
                   {decision === 'Pending' ? (
                     <Actions
-                      onApprove={() => {
-                        decideLaw(l.id, true);
-                        toast.success('Law unlocked', `${l.law} is now visible to ${l.company}.`);
-                      }}
-                      onReject={() => {
-                        decideLaw(l.id, false);
-                        toast.info('Request declined', l.law);
-                      }}
+                      actionId="admin.panel.law.decide"
+                      onApprove={() =>
+                        withApproval(
+                          { actionId: 'admin.panel.law.decide', kind: 'data', target: `law-decide:${l.id}`, title: `Approve law unlock: ${l.law}`, changes: [{ label: 'Status', from: 'Pending', to: 'Approved' }], action: { kind: 'pass.grant' } },
+                          () => {
+                            decideLaw(l.id, true);
+                            toast.success('Law unlocked', `${l.law} is now visible to ${l.company}.`);
+                          },
+                          'approve law unlock',
+                        )
+                      }
+                      onReject={() =>
+                        withApproval(
+                          { actionId: 'admin.panel.law.decide', kind: 'data', target: `law-decide:${l.id}`, title: `Decline law unlock: ${l.law}`, changes: [{ label: 'Status', from: 'Pending', to: 'Declined' }], action: { kind: 'pass.grant' } },
+                          () => {
+                            decideLaw(l.id, false);
+                            toast.info('Request declined', l.law);
+                          },
+                          'decline law unlock',
+                        )
+                      }
                     />
                   ) : (
                     <Pill tone={l.status === 'Approved' ? 'green' : 'red'}>{l.status}</Pill>
@@ -312,14 +329,27 @@ function ApprovalsTab() {
                   <td>
                     {decision === 'Pending' ? (
                       <Actions
-                        onApprove={() => {
-                          decideAccess(r.id, true);
-                          toast.success('Access granted', r.capability ? `${u.name} can now ${d.action.toLowerCase()}.` : `${u.name} was notified.`);
-                        }}
-                        onReject={() => {
-                          decideAccess(r.id, false);
-                          toast.info('Request declined', `${u.name} was notified.`);
-                        }}
+                        actionId="admin.panel.access.decide"
+                        onApprove={() =>
+                          withApproval(
+                            { actionId: 'admin.panel.access.decide', kind: 'data', target: `access-decide:${r.id}`, title: `Approve access: ${d.action}`, changes: [{ label: 'Status', from: 'Pending', to: 'Approved' }], action: { kind: 'pass.grant' } },
+                            () => {
+                              decideAccess(r.id, true);
+                              toast.success('Access granted', r.capability ? `${u.name} can now ${d.action.toLowerCase()}.` : `${u.name} was notified.`);
+                            },
+                            'approve access request',
+                          )
+                        }
+                        onReject={() =>
+                          withApproval(
+                            { actionId: 'admin.panel.access.decide', kind: 'data', target: `access-decide:${r.id}`, title: `Decline access: ${d.action}`, changes: [{ label: 'Status', from: 'Pending', to: 'Declined' }], action: { kind: 'pass.grant' } },
+                            () => {
+                              decideAccess(r.id, false);
+                              toast.info('Request declined', `${u.name} was notified.`);
+                            },
+                            'decline access request',
+                          )
+                        }
                       />
                     ) : (
                       <Pill tone={r.status === 'Approved' ? 'green' : 'red'}>{r.status}</Pill>
@@ -351,10 +381,10 @@ function AssignmentsTab() {
   return (
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <SearchInput placeholder="Search people..." value={q} onChange={(e) => setQ(e.target.value)} className="w-56" />
-        <FilterSelect label="Project" options={PROJECTS.map((p) => p.name)} value={project} onChange={setProject} />
-        <FilterSelect label="Company" options={COMPANIES.map((c) => c.name)} value={company} onChange={setCompany} />
-        <FilterSelect label="Role" options={ROLES} value={role} onChange={setRole} />
+        <SearchInput data-action="admin.panel.users.search" placeholder="Search people..." value={q} onChange={(e) => setQ(e.target.value)} className="w-56" />
+        <FilterSelect data-action="admin.panel.users.filterProject" label="Project" options={PROJECTS.map((p) => p.name)} value={project} onChange={setProject} />
+        <FilterSelect data-action="admin.panel.users.filterCompany" label="Company" options={COMPANIES.map((c) => c.name)} value={company} onChange={setCompany} />
+        <FilterSelect data-action="admin.panel.users.filterRole" label="Role" options={ROLES} value={role} onChange={setRole} />
         <span className="text-xs text-muted">{rows.length} people</span>
       </div>
       <Table head={['Person', 'Role', 'Assigned projects', 'Assigned companies', 'Actions']}>
@@ -369,7 +399,7 @@ function AssignmentsTab() {
             <td>{u.projectIds.length || '—'}</td>
             <td>{u.companyIds.length || '—'}</td>
             <td>
-              <Button size="sm" variant="outline" onClick={() => setViewing(u)}>
+              <Button size="sm" variant="outline" data-action="admin.panel.users.view" onClick={() => setViewing(u)}>
                 View assignments
               </Button>
             </td>
@@ -387,6 +417,7 @@ function AssignmentsTab() {
         ]}
         initial={viewing ? { role: viewing.role, companies: viewing.companyIds.map((c) => companyById(c)?.name ?? '').filter(Boolean).join(', '), projects: viewing.projectIds.map((p) => PROJECTS.find((x) => x.id === p)?.name ?? '').filter(Boolean).join(', ') } : undefined}
         submitLabel="Save assignment"
+        actionId="admin.panel.users.saveAssignment"
         onClose={() => setViewing(null)}
         onSubmit={(v) => {
           const names = (x?: string) => (x ?? '').split(',').map((n) => n.trim()).filter(Boolean);
@@ -413,6 +444,7 @@ export function AdminPanelPage() {
   return (
     <PageBody wide>
       <Tabs
+        actionId="admin.panel.tab"
         value={tab}
         onChange={(k) => setParams({ tab: k })}
         tabs={[
@@ -448,7 +480,7 @@ function ProjectDetail({ project, onBack, onChange }: { project: Project; onBack
   const note = (text: string) => useApp.setState({ projectLog: { ...useApp.getState().projectLog, [project.id]: [{ at: new Date().toISOString(), text: `${user.name} ${text}` }, ...log] } });
   return (
     <PageBody wide>
-      <button onClick={onBack} className="mb-4 text-xs font-medium text-primary hover:underline">
+      <button data-action="admin.projects.back" onClick={onBack} className="mb-4 text-xs font-medium text-primary hover:underline">
         ← Projects
       </button>
       <div className="flex flex-wrap items-start gap-3">
@@ -458,10 +490,10 @@ function ProjectDetail({ project, onBack, onChange }: { project: Project; onBack
             Project · {companies.length} compan{companies.length === 1 ? 'y' : 'ies'}
           </p>
         </div>
-        <Button variant="outline" onClick={() => setEditing(true)}>
+        <Button variant="outline" data-action="admin.projects.project.edit" onClick={() => setEditing(true)}>
           Edit project
         </Button>
-        <Button onClick={() => setAdding(true)}>
+        <Button data-action="admin.projects.company.add" onClick={() => setAdding(true)}>
           <Plus size={13} /> Add company
         </Button>
       </div>
@@ -480,6 +512,7 @@ function ProjectDetail({ project, onBack, onChange }: { project: Project; onBack
       </div>
       <Tabs
         className="mt-5"
+        actionId="admin.projects.tab"
         value={tab}
         onChange={setTab}
         tabs={[
@@ -495,7 +528,7 @@ function ProjectDetail({ project, onBack, onChange }: { project: Project; onBack
                 <td>
                   <NameCell name={c.name} sub={c.letterhead ? `Letterhead: ${c.letterhead.name}` : undefined} square />
                   {c.letterhead && (
-                    <button className="ml-10 text-[11px] text-primary hover:underline" onClick={() => void downloadStored(c.letterhead!)}>
+                    <button data-action="admin.projects.company.downloadLetterhead" className="ml-10 text-[11px] text-primary hover:underline" onClick={() => void downloadStored(c.letterhead!)}>
                       Download letterhead
                     </button>
                   )}
@@ -504,13 +537,13 @@ function ProjectDetail({ project, onBack, onChange }: { project: Project; onBack
                 <td>{fmtDate(c.updatedAt)}</td>
                 <td>
                   <div className="flex items-center gap-1">
-                    <Button size="sm" variant="outline" onClick={() => setLetterFor(c.id)}>
+                    <Button size="sm" variant="outline" data-action="admin.projects.company.uploadLetterhead" onClick={() => setLetterFor(c.id)}>
                       Upload letterhead
                     </Button>
-                    <Button size="sm" variant="outline" onClick={() => navigate(`/c/${c.id}/profile`)}>
+                    <Button size="sm" variant="outline" data-action="admin.projects.company.open" onClick={() => navigate(`/c/${c.id}/profile`)}>
                       Edit
                     </Button>
-                    <IconButton aria-label={`Delete ${c.name}`} className="hover:text-danger" onClick={() => setDeleting(c.id)}>
+                    <IconButton aria-label={`Delete ${c.name}`} data-action="admin.projects.company.delete" className="hover:text-danger" onClick={() => setDeleting(c.id)}>
                       <Trash2 size={14} />
                     </IconButton>
                   </div>
@@ -535,6 +568,7 @@ function ProjectDetail({ project, onBack, onChange }: { project: Project; onBack
         open={editing}
         title="Edit project"
         submitLabel="Save changes"
+        actionId="admin.projects.project.edit"
         initial={{ name: project.name, status: project.status === 'Archived' ? 'Disabled' : project.status }}
         fields={[
           { key: 'name', label: 'Project name', required: true },
@@ -552,6 +586,7 @@ function ProjectDetail({ project, onBack, onChange }: { project: Project; onBack
         open={adding}
         title="Add company"
         submitLabel="Add company"
+        actionId="admin.projects.company.add"
         fields={[{ key: 'name', label: 'Company name', required: true }]}
         onClose={() => setAdding(false)}
         onSubmit={(v) => {
@@ -566,6 +601,7 @@ function ProjectDetail({ project, onBack, onChange }: { project: Project; onBack
         title="Upload letterhead"
         description="Used on exported reports and minutes for this company."
         submitLabel="Upload"
+        actionId="admin.projects.company.uploadLetterhead"
         fields={[{ key: 'file', label: 'Letterhead file', required: true, type: 'file', accept: '.png,.jpg,.jpeg,.docx', hint: 'PNG, JPEG or Word (.docx)' }]}
         onClose={() => setLetterFor(null)}
         onSubmit={(v) => {
@@ -587,6 +623,7 @@ function ProjectDetail({ project, onBack, onChange }: { project: Project; onBack
             </Button>
             <Button
               className="bg-danger"
+              data-action="admin.projects.company.delete"
               onClick={() => {
                 const c = companies.find((x) => x.id === deleting)!;
                 setCompanies(companies.filter((x) => x.id !== deleting));
@@ -624,7 +661,7 @@ export function ProjectsPage() {
         <SearchInput placeholder="Search projects..." value={q} onChange={(e) => setQ(e.target.value)} className="w-64" />
         <Count shown={shown.length} total={rows.length} noun="projects" />
         <div className="flex-1" />
-        <Button onClick={() => setAdding(true)}>
+        <Button data-action="admin.projects.project.create" onClick={() => setAdding(true)}>
           <Plus size={13} /> Create project
         </Button>
       </div>
@@ -641,7 +678,7 @@ export function ProjectsPage() {
             <td>{p.createdBy}</td>
             <td>{fmtDate(p.updatedAt)}</td>
             <td>
-              <Button size="sm" variant="outline" onClick={() => setOpenId(p.id)}>
+              <Button size="sm" variant="outline" data-action="admin.projects.project.open" onClick={() => setOpenId(p.id)}>
                 Open project
               </Button>
             </td>
@@ -651,6 +688,7 @@ export function ProjectsPage() {
       <FormModal
         open={adding}
         title="Create project"
+        actionId="admin.projects.project.create"
         fields={[{ key: 'name', label: 'Project name' }]}
         onClose={() => setAdding(false)}
         onSubmit={(v) => {
@@ -697,6 +735,7 @@ export function UsersPage() {
   return (
     <PageBody wide>
       <Tabs
+        actionId="admin.users.tab"
         value={tab}
         onChange={setTab}
         tabs={[
@@ -707,7 +746,7 @@ export function UsersPage() {
         ]}
       />
       <div className="mt-5 mb-3 flex items-center gap-2">
-        <SearchInput placeholder="Search by name or email..." value={q} onChange={(e) => setQ(e.target.value)} className="w-72" />
+        <SearchInput data-action="admin.users.search" placeholder="Search by name or email..." value={q} onChange={(e) => setQ(e.target.value)} className="w-72" />
         <Count shown={shown.length} total={byTab.length} noun="members" />
       </div>
       <Table head={['Member', 'Status', 'Assignments', 'Actions']}>
@@ -729,6 +768,7 @@ export function UsersPage() {
                   <Button
                     size="sm"
                     variant="outline"
+                    data-action="admin.users.user.reactivate"
                     onClick={() => {
                       setRows(rows.map((r) => (r.id === u.id ? { ...r, status: 'Active' } : r)));
                       toast.success('User reactivated', u.name);
@@ -737,12 +777,13 @@ export function UsersPage() {
                     Reactivate
                   </Button>
                 ) : (
-                  <Button size="sm" variant="outline" onClick={() => setEditing(u)}>
+                  <Button size="sm" variant="outline" data-action="admin.users.user.edit" onClick={() => setEditing(u)}>
                     Edit access
                   </Button>
                 )}
                 <IconButton
                   aria-label="Remove user"
+                  data-action="admin.users.user.remove"
                   className="hover:text-danger"
                   disabled={u.id === 'u-dpo' || u.id === 'u-admin'}
                   onClick={() => {
@@ -778,6 +819,7 @@ export function CaseLawsPage() {
   return (
     <PageBody>
       <Tabs
+        actionId="admin.caseLaws.tab"
         value={court}
         onChange={setCourt}
         tabs={[
@@ -794,21 +836,28 @@ export function CaseLawsPage() {
         <Button
           variant="outline"
           className="border-primary! text-primary!"
+          data-action="admin.caseLaws.review"
           disabled={fetching}
-          onClick={() => {
-            setFetching(true);
-            setTimeout(() => {
-              setFetching(false);
-              toast.info('No new judgments', 'Nothing new was published by the source courts in the last 14 days.');
-            }, 1800);
-          }}
+          onClick={() =>
+            withApproval(
+              { actionId: 'admin.caseLaws.review', kind: 'data', target: `caselaws:${court}`, title: `Fetch pending case laws (${SRC[court].name})`, changes: [], action: { kind: 'pass.grant' } },
+              () => {
+                setFetching(true);
+                setTimeout(() => {
+                  setFetching(false);
+                  toast.info('No new judgments', 'Nothing new was published by the source courts in the last 14 days.');
+                }, 1800);
+              },
+              'fetch case laws',
+            )
+          }
         >
           {fetching ? 'Fetching...' : `Fetch from ${SRC[court].name}`}
         </Button>
-        <Button variant="outline" disabled>
+        <Button variant="outline" data-action="admin.caseLaws.review" disabled>
           Accept selected
         </Button>
-        <Button variant="outline" disabled>
+        <Button variant="outline" data-action="admin.caseLaws.review" disabled>
           Discard selected
         </Button>
       </div>

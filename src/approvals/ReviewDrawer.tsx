@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { ArrowUpRight, Check, MessageSquare, Undo2, X } from 'lucide-react';
 import { Banner, Button, Drawer, Pill, Textarea } from '../components/ui';
 import { useAuth } from '../auth/useAuth';
@@ -9,15 +10,18 @@ import { toast } from '../toast/toast';
 import { actorLabel, approverName } from './run';
 import { SubmissionDetails } from './SubmissionDetails';
 import { canComment, canDecide, commentsOf, currentApprover, useApprovals, useReviewUi, type ApprovalRequest, type ApprovalStatus } from './store';
+import { formatRuleText, ruleFor, usePolicy } from './policy';
+import { useStudio } from './studio';
 
 const statusTone: Record<ApprovalStatus, 'amber' | 'green' | 'red' | 'grey'> = { Pending: 'amber', Approved: 'green', Rejected: 'red', Withdrawn: 'grey' };
 
 export function StatusPill({ r }: { r: ApprovalRequest }) {
   if (r.status !== 'Pending') return <Pill tone={statusTone[r.status]}>{r.status}</Pill>;
+  const chain = r.chain?.length ? r.chain : r.l2 ? [r.l1, r.l2] : [r.l1];
+  const label = chain.length > 1 ? `Level ${r.level}/${chain.length}` : r.level === 2 ? 'Escalated' : 'Level 1';
   return (
     <Pill tone="amber">
-      {r.level === 2 ? 'Escalated · ' : 'Level 1 · '}
-      {ROLE_LABELS[currentApprover(r)]}
+      {label} · {ROLE_LABELS[currentApprover(r)]}
     </Pill>
   );
 }
@@ -25,11 +29,16 @@ export function StatusPill({ r }: { r: ApprovalRequest }) {
 export const submitterName = (r: ApprovalRequest) => r.submitterName ?? userById(r.submittedBy)?.name ?? 'Unknown user';
 const personName = (id: string, name?: string) => name ?? userById(id)?.name ?? 'Unknown user';
 
-export function RouteText({ l1, l2 }: { l1: Role; l2: Role | null }) {
+export function RouteText({ l1, l2, chain }: { l1: Role; l2: Role | null; chain?: Role[] }) {
+  const roles = chain?.length ? chain : l2 ? [l1, l2] : [l1];
   return (
     <span className="text-xs">
-      {ROLE_LABELS[l1]}
-      {l2 && <span className="text-muted"> → {ROLE_LABELS[l2]}</span>}
+      {roles.map((r, i) => (
+        <span key={`${r}-${i}`} className={i > 0 ? 'text-muted' : ''}>
+          {i > 0 ? ' → ' : ''}
+          {ROLE_LABELS[r]}
+        </span>
+      ))}
     </span>
   );
 }
@@ -42,10 +51,33 @@ export function ReviewDrawer() {
   const role = useAuth((s) => s.role);
   const userId = useAuth((s) => s.userId);
   const { approve, reject, escalate, withdraw, comment: postComment } = useApprovals();
+  const passes = usePolicy((s) => s.passes);
+  const nav = useNavigate();
   const [comment, setComment] = useState('');
   const [error, setError] = useState('');
   if (!r) return null;
+  const chain = r.chain?.length ? r.chain : r.l2 ? [r.l1, r.l2] : [r.l1];
+  const style = r.style ?? 'any-level-can-finish';
+  const nextRole = chain[r.level] ?? null; // r.level is 1-based, so chain[r.level] is the next reviewer
+  const canEscalate = !!nextRole && style === 'any-level-can-finish';
+  const isFinalApproval = style === 'any-level-can-finish' || r.level >= chain.length;
+  const unusedPass = r.status === 'Approved' && r.action.kind === 'pass.grant' && passes.some((p) => p.requestId === r.id && !p.usedAt);
   const decide = canDecide(r, role);
+  const texts = r.actionId ? ruleFor(r.actionId).texts : undefined;
+  const textCtx = {
+    actionId: r.actionId,
+    actionLabel: r.task,
+    chain,
+    level: r.level,
+    submitterName: submitterName(r),
+  };
+  const rejectLabel = formatRuleText(texts?.rejectLabel, 'Reject', textCtx);
+  const escalateLabel = nextRole ? formatRuleText(texts?.escalateLabel, `Escalate to {next}`, textCtx) : '';
+  const approveLabel = formatRuleText(
+    texts?.approveLabel,
+    isFinalApproval ? 'Approve this' : 'Approve & pass on',
+    textCtx,
+  );
   const commenter = canComment(r, role, userId);
   const comments = commentsOf(r);
   const mine = r.submittedBy === userId && r.status === 'Pending';
@@ -80,26 +112,30 @@ export function ReviewDrawer() {
                 done('Request rejected', `${submitterName(r)} was notified.`);
               }}
             >
-              <X size={13} /> Reject
+              <X size={13} /> {rejectLabel}
             </Button>
-            {r.level === 1 && r.l2 && (
+            {canEscalate && nextRole && (
               <Button
                 variant="outline"
                 onClick={() => {
                   escalate(r.id, comment);
-                  done('Escalated', `${approverName(r.l2!)} will decide.`);
+                  done('Escalated', `${approverName(nextRole)} will decide.`);
                 }}
               >
-                <ArrowUpRight size={13} /> Escalate to {ROLE_LABELS[r.l2]}
+                <ArrowUpRight size={13} /> {escalateLabel}
               </Button>
             )}
             <Button
               onClick={() => {
                 approve(r.id, comment);
-                done('Approved', 'The change is now live.');
+                if (isFinalApproval) {
+                  done('Approved', r.action.kind === 'pass.grant' ? 'One-time pass granted.' : 'The change is now live.');
+                } else {
+                  done('Approved & passed on', `${approverName(nextRole!)} will review next.`);
+                }
               }}
             >
-              <Check size={13} /> Approve this
+              <Check size={13} /> {approveLabel}
             </Button>
           </>
         ) : mine ? (
@@ -134,6 +170,23 @@ export function ReviewDrawer() {
           </div>
           {outcome.comment ? <p className="mt-1 whitespace-pre-wrap text-head">“{outcome.comment}”</p> : <p className="mt-1 text-muted">No comment.</p>}
           {r.status === 'Rejected' && <p className="mt-1 text-[11px] text-muted">Nothing was changed. {submitterName(r)} was notified and can submit a corrected version.</p>}
+          {unusedPass && r.submittedBy === userId && (
+            <div className="mt-2 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-ok">Approved to run once on {r.screen}.</span>
+              {r.routePath && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    if (r.actionId) useStudio.getState().setPulse(r.actionId);
+                    dismiss();
+                    nav(r.routePath!);
+                  }}
+                >
+                  Run now
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       )}
       <dl className="grid grid-cols-[110px_1fr] gap-y-2 text-xs">
@@ -145,7 +198,7 @@ export function ReviewDrawer() {
         </dd>
         <dt className="text-muted">Approval route</dt>
         <dd>
-          <RouteText l1={r.l1} l2={r.l2} />
+          <RouteText l1={r.l1} l2={r.l2} chain={r.chain} />
         </dd>
         <dt className="text-muted">Submitted</dt>
         <dd className="text-head">{fmtDate(r.createdAt)}</dd>
@@ -213,7 +266,7 @@ export function ReviewDrawer() {
         <div className="mt-3">
           <label className="mb-1 block text-[11px] font-medium text-muted" htmlFor="approval-comment">
             {decide
-              ? `Comment: post it on its own, or add it to your decision (required to reject${r.level === 1 && r.l2 ? ', optional to approve or escalate' : ''})`
+              ? `Comment: post it on its own, or add it to your decision (required to reject${canEscalate ? ', optional to approve or escalate' : ''})`
               : r.submittedBy === userId
                 ? 'Reply to the reviewers'
                 : 'Add a comment (it does not approve or reject)'}
@@ -239,7 +292,7 @@ export function ReviewDrawer() {
       )}
       {!decide && r.status === 'Pending' && (
         <Banner tone="grey" className="mt-5">
-          Waiting for {approverName(currentApprover(r))}. Only that role can approve, reject{r.level === 1 && r.l2 ? ' or escalate' : ''} this step{commenter ? '; you can still comment' : ''}.
+          Waiting for {approverName(currentApprover(r))}. Only that role can approve, reject{canEscalate ? ' or escalate' : ''} this step{commenter ? '; you can still comment' : ''}.
         </Banner>
       )}
     </Drawer>

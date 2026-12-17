@@ -67,7 +67,7 @@ function NotificationPreferences() {
           <h3 className="text-[13px] font-semibold text-head">Notification Preferences</h3>
           <p className="mt-0.5 text-xs text-muted">Manage how and when you receive alerts from the platform.</p>
         </div>
-        <Button variant="outline" onClick={() => { setPrefs(notifDefaults()); toast.success('Preferences reset to defaults'); }}>
+        <Button data-action="company.settings.profile.save" variant="outline" onClick={() => { setPrefs(notifDefaults()); toast.success('Preferences reset to defaults'); }}>
           Reset to Defaults
         </Button>
       </div>
@@ -86,7 +86,7 @@ function NotificationPreferences() {
               <div key={e.name}>
                 <div className="grid grid-cols-[1fr_80px] items-center px-5 py-2 text-xs">
                   <div>
-                    <button className={clsx('text-left font-medium text-head', e.subs && 'hover:text-primary')} onClick={() => e.subs && setOpen(expanded ? open.filter((x) => x !== e.name) : [...open, e.name])}>
+                    <button data-action="company.settings.notifications.toggleGroup" className={clsx('text-left font-medium text-head', e.subs && 'hover:text-primary')} onClick={() => e.subs && setOpen(expanded ? open.filter((x) => x !== e.name) : [...open, e.name])}>
                       {e.subs && <ChevronRight size={11} className={clsx('mr-1 inline transition-transform', expanded && 'rotate-90')} />}
                       {e.name}
                     </button>
@@ -140,6 +140,7 @@ export function SettingsPage() {
   return (
     <PageBody>
       <Tabs
+        actionId="company.settings.tab"
         value={tab}
         onChange={(k) => setParams({ tab: k })}
         tabs={[
@@ -177,6 +178,7 @@ export function SettingsPage() {
               </Field>
               <div>
                 <Button
+                  data-action="company.settings.profile.save"
                   disabled={!name.trim() || (name === user.name && phone === user.phone)}
                   onClick={() => {
                     if (phone && !/^[+\d][\d\s()-]{6,}$/.test(phone)) return toast.error('Check the phone number', 'Use digits, spaces, brackets or a leading +.');
@@ -228,7 +230,7 @@ export function SettingsPage() {
                 Export Account Data <Pill className="ml-1">Coming soon</Pill>
               </h3>
               <p className="mt-1 mb-3 text-xs text-muted">Download a copy of the personal data held about you.</p>
-              <Button variant="outline" disabled>
+              <Button variant="outline" disabled data-action="company.settings.account.requestExport">
                 Request Export
               </Button>
             </Card>
@@ -240,7 +242,7 @@ export function SettingsPage() {
               <h3 className="text-[13px] font-semibold text-head">Password</h3>
               <p className="mt-0.5 text-xs text-muted">Change the password you use to sign in.</p>
             </div>
-            <Button onClick={() => setPwOpen(true)}>Update Password</Button>
+            <Button data-action="company.settings.security.openPassword" onClick={() => setPwOpen(true)}>Update Password</Button>
           </Card>
         )}
         {tab === 'notifications' && <NotificationPreferences />}
@@ -249,6 +251,7 @@ export function SettingsPage() {
         open={pwOpen}
         title="Update Password"
         submitLabel="Update Password"
+        actionId="company.settings.profile.save"
         fields={[
           { key: 'current', label: 'Current password', type: 'password', required: true },
           { key: 'next', label: 'New password', type: 'password', required: true, placeholder: 'At least 8 characters' },
@@ -289,7 +292,7 @@ function MyAccessRequests() {
           </h3>
           <p className="mt-0.5 text-xs text-muted">Ask for extra access to a screen. An approver reviews each request.</p>
         </div>
-        <Button onClick={() => open()}>
+        <Button data-action="company.settings.access.request" onClick={() => open()}>
           <Plus size={13} /> New access request
         </Button>
       </div>
@@ -344,7 +347,7 @@ function IncomingAccessRequests() {
             {pending.length ? `${pending.length} new access request${pending.length === 1 ? ' has' : 's have'} been raised and need${pending.length === 1 ? 's' : ''} your approval.` : 'No requests are waiting for you.'}
           </p>
         </div>
-        <Link to="/admin?tab=approvals&sub=access" className="shrink-0 text-xs font-semibold text-primary hover:underline">
+        <Link data-action="company.settings.access.openApprovals" to="/admin?tab=approvals&sub=access" className="shrink-0 text-xs font-semibold text-primary hover:underline">
           Open Approvals
         </Link>
       </div>
@@ -367,6 +370,7 @@ function IncomingAccessRequests() {
                 <div className="flex shrink-0 gap-1.5">
                   <Button
                     variant="outline"
+                    data-action="company.settings.access.reject"
                     onClick={() => {
                       decide(r.id, false);
                       toast.info('Request declined', `${who?.name ?? 'The requester'} was notified.`);
@@ -375,6 +379,7 @@ function IncomingAccessRequests() {
                     Reject
                   </Button>
                   <Button
+                    data-action="company.settings.access.approve"
                     onClick={() => {
                       decide(r.id, true);
                       toast.success('Access granted', `${who?.name ?? 'The requester'} was notified.`);

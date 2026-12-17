@@ -1,9 +1,10 @@
+import { usePersisted } from '../../lib/persisted';
 import { useState } from 'react';
 import clsx from 'clsx';
 import { ArrowLeft, Check, Trash2, X } from 'lucide-react';
 import { Banner, Button, IconButton, NameCell, Pill, Select, Table, Tabs } from '../../components/ui';
 import { toast } from '../../toast/toast';
-import { COMPANIES, DEPARTMENTS, PROJECTS, companyById } from '../../mock/companies';
+import { COMPANIES, PROJECTS, companyById, currentDepartments } from '../../mock/companies';
 import { PERMISSIONS } from '../../mock/permissionCatalog';
 import type { User, UserRole } from '../../mock/users';
 
@@ -56,8 +57,8 @@ const area = (k: string) =>
 
 export function UserAccess({ user, onBack, onChange }: { user: User; onBack: () => void; onChange: (u: User) => void }) {
   const [tab, setTab] = useState<'assign' | 'effective' | 'grants' | 'test'>('assign');
-  const [assignments, setAssignments] = useState<Assignment[]>(() => assignmentsOf(user));
-  const [grants, setGrants] = useState<Grant[]>([]);
+  const [assignments, setAssignments] = usePersisted<Assignment[]>(`user-assignments:${user.id}`, assignmentsOf(user));
+  const [grants, setGrants] = usePersisted<Grant[]>(`user-grants:${user.id}`, []);
   const [pick, setPick] = useState<(typeof ROLE_CARDS)[number] | null>(null);
   const [where, setWhere] = useState('');
   const [effect, setEffect] = useState<Grant['effect']>('Allow');
@@ -65,7 +66,7 @@ export function UserAccess({ user, onBack, onChange }: { user: User; onBack: () 
   const [testWhere, setTestWhere] = useState('');
   const [testAction, setTestAction] = useState('');
   const [result, setResult] = useState<{ ok: boolean; why: string } | null>(null);
-  const [narrowed, setNarrowed] = useState<string[]>([]);
+  const [narrowed, setNarrowed] = usePersisted<string[]>(`user-narrowed:${user.id}`, []);
   const first = user.name.split(' ')[0];
 
   const allowedBy = (k: string, place: string) => {
@@ -77,7 +78,7 @@ export function UserAccess({ user, onBack, onChange }: { user: User; onBack: () 
   const effective = PERMISSIONS.filter((p) => allowedBy(p.key, '').ok);
   const groups = [...new Set(effective.map((p) => area(p.key)))];
   const placeOptions = (level: string) =>
-    level === 'Project level' ? PROJECTS.map((p) => p.name) : level === 'Department level' ? COMPANIES.flatMap((c) => DEPARTMENTS.slice(0, 5).map((d) => `${c.name} › ${d.name}`)) : COMPANIES.map((c) => c.name);
+    level === 'Project level' ? PROJECTS.map((p) => p.name) : level === 'Department level' ? COMPANIES.flatMap((c) => currentDepartments().map((d) => `${c.name} › ${d.name}`)) : COMPANIES.map((c) => c.name);
   const reset = () => {
     setAssignments([]);
     setGrants([]);
@@ -88,18 +89,19 @@ export function UserAccess({ user, onBack, onChange }: { user: User; onBack: () 
 
   return (
     <div>
-      <button onClick={onBack} className="mb-4 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+      <button data-action="admin.users.access.back" onClick={onBack} className="mb-4 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
         <ArrowLeft size={13} /> Back to Users
       </button>
       <div className="flex flex-wrap items-center gap-3">
         <NameCell name={user.name} sub={user.email} />
         <Pill tone={suspended ? 'red' : user.status === 'Pending' ? 'amber' : 'green'}>{user.status}</Pill>
         <span className="flex-1" />
-        <Button variant="outline" onClick={reset}>
+        <Button variant="outline" data-action="admin.users.access.reset" onClick={reset}>
           Reset to User
         </Button>
         <Button
           variant="outline"
+          data-action="admin.users.access.toggleSuspend"
           className={suspended ? '' : 'text-danger'}
           onClick={() => {
             onChange({ ...user, status: suspended ? 'Active' : 'Suspended' });
@@ -111,6 +113,7 @@ export function UserAccess({ user, onBack, onChange }: { user: User; onBack: () 
       </div>
       <Tabs
         className="mt-5"
+        actionId="admin.users.access.tab"
         value={tab}
         onChange={setTab}
         tabs={[
@@ -132,7 +135,7 @@ export function UserAccess({ user, onBack, onChange }: { user: User; onBack: () 
                     <td className="font-medium text-head">{a.role}</td>
                     <td>{a.where}</td>
                     <td className="text-right">
-                      <IconButton aria-label={`Remove ${a.role} at ${a.where}`} className="hover:text-danger" onClick={() => setAssignments(assignments.filter((_, j) => j !== i))}>
+                      <IconButton aria-label={`Remove ${a.role} at ${a.where}`} data-action="admin.users.access.removeAssignment" className="hover:text-danger" onClick={() => setAssignments(assignments.filter((_, j) => j !== i))}>
                         <Trash2 size={13} />
                       </IconButton>
                     </td>
@@ -148,6 +151,7 @@ export function UserAccess({ user, onBack, onChange }: { user: User; onBack: () 
               {ROLE_CARDS.map((r) => (
                 <button
                   key={r.title}
+                  data-action="admin.users.access.selectRole"
                   onClick={() => {
                     setPick(r);
                     setWhere('');
@@ -177,6 +181,7 @@ export function UserAccess({ user, onBack, onChange }: { user: User; onBack: () 
                 )}
                 <Button
                   className="mt-3"
+                  data-action="admin.users.access.addAssignment"
                   disabled={!(pick.level === 'Global' || pick.level === 'No access' || where)}
                   onClick={() => {
                     const role = pick.role === 'User' ? null : pick.role;
@@ -211,7 +216,7 @@ export function UserAccess({ user, onBack, onChange }: { user: User; onBack: () 
                         <div className="font-mono text-[10.5px] text-muted">{p.key}</div>
                       </div>
                       <span className="text-[11px] text-muted">{narrowed.includes(p.key) ? `Only at ${assignments[0]?.where ?? '—'}` : `Applies to ${assignments[0]?.where === 'Global' ? 'everything' : `${assignments[0]?.where ?? '—'} and everything below`}`}</span>
-                      <Button size="sm" variant="ghost" onClick={() => setNarrowed(narrowed.includes(p.key) ? narrowed.filter((x) => x !== p.key) : [...narrowed, p.key])}>
+                      <Button size="sm" variant="ghost" data-action="admin.users.access.narrowPermission" onClick={() => setNarrowed(narrowed.includes(p.key) ? narrowed.filter((x) => x !== p.key) : [...narrowed, p.key])}>
                         {narrowed.includes(p.key) ? 'Widen' : 'Narrow…'}
                       </Button>
                     </div>
@@ -233,7 +238,7 @@ export function UserAccess({ user, onBack, onChange }: { user: User; onBack: () 
                     </td>
                     <td className="font-mono text-[11px] text-head">{g.action}</td>
                     <td className="text-right">
-                      <IconButton aria-label={`Remove grant ${g.action}`} className="hover:text-danger" onClick={() => setGrants(grants.filter((x) => x.action !== g.action))}>
+                      <IconButton aria-label={`Remove grant ${g.action}`} data-action="admin.users.access.removeGrant" className="hover:text-danger" onClick={() => setGrants(grants.filter((x) => x.action !== g.action))}>
                         <Trash2 size={13} />
                       </IconButton>
                     </td>
@@ -250,7 +255,7 @@ export function UserAccess({ user, onBack, onChange }: { user: User; onBack: () 
                   <div className="mb-1 text-[10px] font-semibold tracking-wider text-muted uppercase">Effect</div>
                   <div className="inline-flex rounded-sm border border-hair p-0.5">
                     {(['Allow', 'Deny'] as const).map((e) => (
-                      <button key={e} onClick={() => setEffect(e)} className={clsx('rounded-sm px-3 py-1 text-xs', effect === e ? 'bg-primary text-white' : 'text-head')}>
+                      <button key={e} data-action="admin.users.access.grantEffect" onClick={() => setEffect(e)} className={clsx('rounded-sm px-3 py-1 text-xs', effect === e ? 'bg-primary text-white' : 'text-head')}>
                         {e}
                       </button>
                     ))}
@@ -268,6 +273,7 @@ export function UserAccess({ user, onBack, onChange }: { user: User; onBack: () 
                   </Select>
                 </div>
                 <Button
+                  data-action="admin.users.access.addGrant"
                   disabled={!action}
                   onClick={() => {
                     setGrants([...grants.filter((g) => g.action !== action), { effect, action }]);
@@ -306,7 +312,7 @@ export function UserAccess({ user, onBack, onChange }: { user: User; onBack: () 
                   ))}
                 </Select>
               </div>
-              <Button disabled={!testAction} onClick={() => setResult(allowedBy(testAction, testWhere))}>
+              <Button data-action="admin.users.access.testCheck" disabled={!testAction} onClick={() => setResult(allowedBy(testAction, testWhere))}>
                 Check Access
               </Button>
             </div>

@@ -7,6 +7,7 @@ import { usePage } from '../../store/ui';
 import { useCompany } from '../../store/app';
 import { toast } from '../../toast/toast';
 import { downloadStored, exportPdf, fmtSize, saveFile } from '../../lib/files';
+import { withApproval } from '../../approvals/run';
 import { ORG_FINDINGS, ORG_PHASES, SECTOR_TRACK, SECTOR_TRACKS, type OrgFile, type OrgQuestion } from '../../mock/orgAssessment';
 
 interface Answer {
@@ -56,7 +57,7 @@ function QuestionCard({ n, q, a, onChange }: { n: number; q: OrgQuestion; a: Ans
         <span className="rounded-sm bg-soft px-1.5 py-0.5 font-mono text-[11px] font-semibold text-head">Q{n}</span>
         <span className="text-muted">{q.category}</span>
         <Pill tone={done ? 'green' : 'amber'}>{done ? 'Answered' : 'Pending'}</Pill>
-        <button className="ml-auto text-[11px] font-medium text-primary hover:underline" onClick={() => setGuide(!guide)}>
+        <button data-action="risk.orgAssessment.toggleGuidance" className="ml-auto text-[11px] font-medium text-primary hover:underline" onClick={() => setGuide(!guide)}>
           {guide ? 'Hide Guidance' : 'View Guidance'}
         </button>
       </div>
@@ -91,7 +92,7 @@ function QuestionCard({ n, q, a, onChange }: { n: number; q: OrgQuestion; a: Ans
       <div className="mt-3 border-t border-hair pt-3">
         <div className="flex items-center justify-between">
           <span className="text-[10px] font-semibold tracking-wider text-muted uppercase">Attached Evidence ({a.files.length})</span>
-          <Button size="sm" variant="outline" onClick={() => file.current?.click()}>
+          <Button size="sm" variant="outline" data-action="risk.orgAssessment.attachEvidence" onClick={() => file.current?.click()}>
             <Paperclip size={12} /> Upload File
           </Button>
           <input
@@ -114,10 +115,10 @@ function QuestionCard({ n, q, a, onChange }: { n: number; q: OrgQuestion; a: Ans
             <span className="text-head">{f.name}</span>
             <span className="text-muted">({f.size})</span>
             <span className="ml-auto flex gap-0.5">
-              <IconButton aria-label={`Download ${f.name}`} onClick={() => void downloadStored(f, [`Question: ${q.q}`, `Category: ${q.category}`])}>
+              <IconButton aria-label={`Download ${f.name}`} data-action="risk.orgAssessment.downloadEvidence" onClick={() => void downloadStored(f, [`Question: ${q.q}`, `Category: ${q.category}`])}>
                 <Download size={13} />
               </IconButton>
-              <IconButton aria-label={`Delete ${f.name}`} className="hover:text-danger" onClick={() => onChange({ ...a, files: a.files.filter((x) => x.name !== f.name) })}>
+              <IconButton aria-label={`Delete ${f.name}`} data-action="risk.orgAssessment.deleteEvidence" className="hover:text-danger" onClick={() => onChange({ ...a, files: a.files.filter((x) => x.name !== f.name) })}>
                 <Trash2 size={13} />
               </IconButton>
             </span>
@@ -142,20 +143,26 @@ function AiResults({ company, track, ranAt, onReview }: { company: string; track
             <h3 className="mt-1 text-[15px] font-semibold text-head">Organizational Readiness Assessment</h3>
           </div>
           <div className="flex gap-2">
-            <Button variant="outline" onClick={onReview}>
+            <Button variant="outline" data-action="risk.orgAssessment.reviewAnswers" onClick={onReview}>
               Review Answers
             </Button>
             <Button
               variant="outline"
+              data-action="risk.orgAssessment.exportPdf"
               onClick={() =>
-                exportPdf(`${company} - Org-Wide Gap Assessment.pdf`, `${company} — Organizational Readiness Assessment`, [
-                  `Sector: ${track} · Last run ${ranAt.toLocaleString()}`,
-                  '',
-                  'This is a top down, surface level read based on the discussions and documents provided. It is not an in depth assessment, which needs the process wise approach.',
-                  '',
-                  `GAPS IDENTIFIED: ${ORG_FINDINGS.length}`,
-                  ...ORG_FINDINGS.flatMap((f) => ['', `[${f.status.toUpperCase()}] ${f.title}`, `Controls ${f.controls.join(', ')} · ${f.category}`, `What inputs show: ${f.inputs}`, ...f.sources.map((x) => `Source: ${x}`)]),
-                ])
+                withApproval(
+                  { actionId: 'risk.orgAssessment.exportPdf', kind: 'export', target: 'org-assessment:pdf', title: 'Export Org-Wide Gap Assessment PDF', changes: [], action: { kind: 'pass.grant' } },
+                  () =>
+                    exportPdf(`${company} - Org-Wide Gap Assessment.pdf`, `${company} — Organizational Readiness Assessment`, [
+                      `Sector: ${track} · Last run ${ranAt.toLocaleString()}`,
+                      '',
+                      'This is a top down, surface level read based on the discussions and documents provided. It is not an in depth assessment, which needs the process wise approach.',
+                      '',
+                      `GAPS IDENTIFIED: ${ORG_FINDINGS.length}`,
+                      ...ORG_FINDINGS.flatMap((f) => ['', `[${f.status.toUpperCase()}] ${f.title}`, `Controls ${f.controls.join(', ')} · ${f.category}`, `What inputs show: ${f.inputs}`, ...f.sources.map((x) => `Source: ${x}`)]),
+                    ]),
+                  'export org-wide assessment PDF',
+                )
               }
             >
               <Download size={13} /> Export Report
@@ -179,7 +186,7 @@ function AiResults({ company, track, ranAt, onReview }: { company: string; track
           <div className="text-[10px] font-semibold tracking-wider text-muted uppercase">Gaps Identified</div>
           <div className="text-xl font-semibold text-head">{ORG_FINDINGS.length}</div>
         </div>
-        <FilterSelect label="Status" options={['Partially Compliant', 'Non-Compliant']} value={status} onChange={setStatus} />
+        <FilterSelect data-action="risk.orgAssessment.filterStatus" label="Status" options={['Partially Compliant', 'Non-Compliant']} value={status} onChange={setStatus} />
       </div>
       {shown.map((f) => (
         <div key={f.title} className="rounded-sm border border-hair bg-card p-4">
@@ -236,6 +243,7 @@ export function OrgAssessmentPage() {
         {ORG_PHASES.map((p) => (
           <button
             key={p.id}
+            data-action="risk.orgAssessment.selectPhase"
             onClick={() => setView(p.id)}
             className={clsx('rounded-sm border px-3 py-1.5 text-xs', view === p.id ? 'border-primary bg-primary-soft font-medium text-primary' : 'border-hair bg-card text-head hover:bg-soft')}
           >
@@ -244,6 +252,7 @@ export function OrgAssessmentPage() {
           </button>
         ))}
         <button
+          data-action="risk.orgAssessment.viewAiResults"
           onClick={() => setView('ai')}
           className={clsx('inline-flex items-center gap-1 rounded-sm border px-3 py-1.5 text-xs', view === 'ai' ? 'border-primary bg-primary-soft font-medium text-primary' : 'border-hair bg-card text-head hover:bg-soft')}
         >
@@ -251,6 +260,7 @@ export function OrgAssessmentPage() {
         </button>
         <Button
           variant="indigo"
+          data-action="risk.orgAssessment.rerunAnalysis"
           className="ml-auto"
           onClick={() => {
             setRanAt(new Date());
@@ -290,8 +300,10 @@ export function OrgAssessmentPage() {
               <Menu
                 label="Switch Industry Track"
                 align="right"
+                actionId="risk.orgAssessment.switchTrack"
                 items={SECTOR_TRACKS.map((t) => ({
                   label: t,
+                  actionId: 'risk.orgAssessment.switchTrack',
                   onClick: () => {
                     setTrack(t);
                     toast.success('Industry track switched', t === SECTOR_TRACK.name ? t : `${t} (prototype: shows the E-Commerce questions)`);

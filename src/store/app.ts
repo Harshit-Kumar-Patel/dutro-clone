@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { CAPABILITY_CONTEXT, type Capability, type Role } from '../auth/permissions';
 import { useAuth } from '../auth/useAuth';
-import { COMPANIES, PROJECTS, type Company, type Project } from '../mock/companies';
+import { COMPANIES, PROJECTS, type Company, type Project, DEPT_ENTITIES } from '../mock/companies';
 import type { StoredFile } from '../lib/files';
 
 export interface ProjectCompany { id: string; name: string; people: number; updatedAt: string; letterhead?: StoredFile }
@@ -12,15 +12,17 @@ export type SsoOrg = (typeof SSO_ORGS)[number];
 import { DEMO_USERS, USERS, roleForUser, type User } from '../mock/users';
 import { uid } from '../lib/util';
 import { useApprovals } from '../approvals/store';
-import {
+import { type FeedEntry,
   AI_MAPPINGS, BUSINESS_PROCESSES, EVIDENCE_FOLDERS, EVIDENCE_ITEMS, FINDINGS, GAPS, POLICIES, RISKS, VENDORS, seedActions,
   type AiMapping, type BusinessProcess, type Dfd, type EvidenceFolder, type EvidenceItem, type Finding, type Gap, type Policy,
   type Risk, type Signup, type Vendor,
 } from '../mock/records';
-import { DEPARTMENTS, LEGAL_ENTITIES, type Department, type LegalEntity } from '../mock/companies';
+import { DEPARTMENTS, LEGAL_ENTITIES, setDepartmentSource, type Department, type LegalEntity } from '../mock/companies';
 import { CONTROLS, type Control } from '../mock/controls';
 import { PURPOSES, RELEASES } from '../mock/consent';
 import { MESSAGES, type Message } from '../mock/workspace';
+import type { BpControl, BpFinding, Pia, RopaRecord } from '../mock/ropa';
+import { SEED_BP_CONTROLS, SEED_BP_FINDINGS, SEED_PIAS, SEED_REGISTER_GAPS, SEED_ROPA } from '../mock/ropaSeed';
 
 export type Release = { id: string; version: string; status: string; author: string; at: string };
 export type Purpose = (typeof PURPOSES)[number] & { status: string; version: number; history?: { version: number; name: string; data: string[]; at: string; reason?: string }[] };
@@ -45,6 +47,16 @@ export interface Records {
   dfds: Dfd[];
   signups: Signup[];
   messages: Message[];
+  /** What people did (changes, submissions, decisions), newest first. Feeds the Dashboard's Compliance Feed. */
+  activity: FeedEntry[];
+  /** Business process record details (Discovery › Business Process), one per process. */
+  ropa: RopaRecord[];
+  /** Control Mapping agent results. */
+  bpControls: BpControl[];
+  /** ROPA Gap Analysis agent findings. */
+  bpFindings: BpFinding[];
+  /** Privacy impact assessments, one per process. */
+  pias: Pia[];
 }
 
 export type ListKey = keyof Records;
@@ -164,10 +176,10 @@ const initial = {
   projectLog: {} as Record<string, { at: string; text: string }[]>,
   records: {
     vendors: VENDORS,
-    gaps: GAPS.map((g) => ({ ...g, actions: seedActions(g.id, g.owner) })),
+    gaps: [...[...SEED_REGISTER_GAPS].reverse(), ...GAPS.map((g) => ({ ...g, actions: seedActions(g.id, g.owner) }))],
     risks: RISKS,
     evidenceFolders: EVIDENCE_FOLDERS,
-    departments: DEPARTMENTS.map((d) => ({ ...d, legalEntities: 'All Legal Entities' })),
+    departments: DEPARTMENTS.map((d) => ({ ...d, legalEntities: DEPT_ENTITIES[d.id] ?? 'All Legal Entities' })),
     evidenceItems: EVIDENCE_ITEMS,
     controls: CONTROLS,
     legalEntities: LEGAL_ENTITIES,
@@ -179,6 +191,11 @@ const initial = {
     dfds: DEPARTMENTS.map((d) => ({ id: d.id, status: 'Draft' as const, updatedAt: new Date().toISOString() })),
     signups: [],
     messages: MESSAGES,
+    activity: [],
+    ropa: SEED_ROPA,
+    bpControls: SEED_BP_CONTROLS,
+    bpFindings: SEED_BP_FINDINGS,
+    pias: SEED_PIAS,
   } as Records,
 };
 
@@ -272,12 +289,13 @@ export const useApp = create<AppState>()(
         set({ ...initial, theme: get().theme, uiScale: get().uiScale });
         useApprovals.getState().reset();
         useAuth.getState().setOverrides([]);
+        if (typeof localStorage !== 'undefined') Object.keys(localStorage).filter((k) => k.startsWith('dutro:')).forEach((k) => localStorage.removeItem(k));
       },
     }),
     {
       name: 'dutro-prototype',
       // Bump when seed data changes shape: older saved demo data is dropped and the seed reloads.
-      version: 3,
+      version: 4,
       migrate: (saved) => ({ theme: (saved as Partial<AppState> | undefined)?.theme }) as unknown as AppState,
       // Saved state from before records moved into the store has none: fall back to the seed data.
       merge: (saved, current) => {
@@ -313,3 +331,6 @@ export function useUsers(): User[] {
   const removed = useApp((s) => s.removedUsers);
   return USERS.filter((u) => !removed.includes(u.id)).map((u) => (edits[u.id] ? { ...u, ...edits[u.id] } : u));
 }
+
+// Department lookups outside components (deptById) read the saved departments.
+setDepartmentSource(() => useApp.getState().records.departments);

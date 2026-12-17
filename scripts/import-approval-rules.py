@@ -1,3 +1,4 @@
+# Deprecated: the spreadsheet is retired; rules are edited in Admin › Approval Mechanisms.
 """Generate src/approvals/rules.generated.ts from the DUTRO Mechanism Sheet.
 
 Usage:

@@ -24,7 +24,7 @@ export function exportRopa(processes: BusinessProcess[], format: 'xlsx' | 'csv',
 }
 
 export function exportControls(controls: Control[], name = `Control framework - ${stamp()}.csv`) {
-  exportCsv(name, [['Control', 'Business requirement', 'Category', 'Sub-category', 'Regulation', 'Status', 'Owner departments', 'In scope', 'Last updated'], ...controls.map((c) => [c.id, c.title, c.category, c.subCategory, c.framework, c.status, c.departments.map((d) => deptById(d)?.name ?? d).join('; '), c.inScope === false ? 'No' : 'Yes', c.updatedAt.slice(0, 10)])]);
+  exportCsv(name, [['Control', 'Business requirement', 'Category', 'Sub-category', 'Mapped regulations', 'Status', 'Owner departments', 'In scope', 'Last updated'], ...controls.map((c) => [c.id, c.title, c.category, c.subCategory, c.laws.join('; '), c.status, c.departments.map((d) => deptById(d)?.name ?? d).join('; '), c.inScope === false ? 'No' : 'Yes', c.updatedAt.slice(0, 10)])]);
   toast.success('Export ready', name);
 }
 

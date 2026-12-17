@@ -179,7 +179,7 @@ describe('approval flow', () => {
 
   it('a vendor add is held, then added on approval; the label says Submit for review', async () => {
     const { submitLabel } = await import('./run');
-    expect(submitLabel('dept_poc', 'add-a-vendor', 'Add Vendor')).toBe('Submit for review');
+    expect(submitLabel('dept_poc', 'add-a-vendor', 'Add Vendor')).toBe('Add Vendor (review)');
     expect(submitLabel('program_owner', 'add-a-vendor', 'Add Vendor')).toBe('Add Vendor');
     as('dept_poc');
     const before = useApp.getState().records.vendors.length;

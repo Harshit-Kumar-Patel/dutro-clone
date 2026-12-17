@@ -1,39 +1,6 @@
-/** Where each approval task can be tried in the prototype (task id → path). Shown in Approvals › Approval rules. */
-export const WIRED_TASKS: Record<string, string> = {
-  'edit-company-details': 'Company Profile › Overview › Edit',
-  'edit-a-legal-entity': 'Company Profile › Legal Entities › pencil',
-  'edit-a-department': 'Company Profile › Departments › pencil',
-  'import-framework-controls-spreadsheet-or-master-db': 'Global Framework › Actions › Import from Master DB',
-  'add-or-delete-a-single-control': 'Global Framework › Actions › Add Control; bin icon on a control',
-  'wipe-the-whole-framework': 'Global Framework › Actions › Wipe framework',
-  'mark-a-control-in-scope-or-out-of-scope': 'Global Framework › In scope switch on a control',
-  'set-a-control-s-compliance-status-and-owner-departments': 'Global Framework › pencil on a control',
-  'attach-an-evidence-file-in-a-chat-message': 'Workspace › paperclip › Send',
-  'upload-or-link-evidence-department-control-or-business-process-panel': 'Discovery › Business Process › open a record › Evidence › Upload or link; Department Overview › question › + Add Evidence',
-  'unlink-evidence-from-a-record': 'Discovery › Business Process › open a record › Evidence › Unlink',
-  'create-a-ropa-record-business-process': 'Discovery › Business Process › New › Submit for review',
-  'edit-a-ropa-record': 'Discovery › Business Process › open a record › Submit for review',
-  'delete-a-ropa-record': 'Discovery › Business Process › bin icon',
-  'accept-or-remove-an-ai-mapped-control': 'Discovery › Control Framework › AI-suggested controls',
-  'save-the-pia-assessment': 'Discovery › Business Process › open a record › PIA › Save PIA',
-  'submit-a-dfd-for-review-and-get-it-approved': 'Discovery › Data Flow Diagrams › Submit for review',
-  'add-a-vendor': 'Vendors › Add Vendor',
-  'delete-a-vendor': 'Vendors › bin icon',
-  'edit-a-vendor-profile-or-risk-assessment': 'Vendors › open a vendor › Edit on any section',
-  'upload-or-delete-a-vendor-legal-document-dpa-sccs': 'Vendors › open a vendor › Legal & Compliance › documents',
-  'add-link-or-unlink-vendor-evidence': 'Vendors › open a vendor › Evidence',
-  'upload-evidence-file-or-link': 'Evidence Bank › Upload',
-  'edit-evidence-details': 'Evidence Bank › open a folder › pencil',
-  'delete-evidence': 'Evidence Bank › open a folder › bin icon',
-  'add-or-edit-a-gap': 'Gap Analysis › Add Gap; pencil',
-  'delete-a-gap': 'Gap Analysis › bin icon',
-  'mark-a-remediation-action-completed': 'Gap Analysis › open a gap › Remediation Plan › Mark completed',
-  'close-or-reopen-a-gap': 'Gap Analysis › open a gap › Closure',
-  'add-or-edit-a-risk': 'Risk Register › Add Risk; open a risk › Edit',
-  'mark-a-risk-action-completed': 'Risk Register › open a risk › Mark completed',
-  'send-a-policy-for-review-approve-and-publish-it': 'Policy Centre › Send for review / Publish on a policy',
-  'archive-a-policy-or-move-it-back-to-draft': 'Policy Centre › Archive / Move to draft on a policy',
-  'release-a-cookie-banner-version-submit-approve-publish': 'Cookie Consent › Releases',
-  'publish-a-purpose-privacy-notice-or-collection-point': 'Universal Consent › Purposes › Publish',
-  'approve-or-reject-a-new-user-sign-up-or-sso-onboarding': 'Register page (signed out) › Admin Panel › Approvals › User sign-ups',
-};
+import { ACTIONS } from './actions';
+
+/** Where each approval task can be tried in the prototype (task id → path). Derived from ACTIONS. */
+export const WIRED_TASKS: Record<string, string> = Object.fromEntries(
+  ACTIONS.filter((a) => a.seedTask).map((a) => [a.seedTask!, a.where]),
+);
