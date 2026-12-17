@@ -4,6 +4,7 @@ import { ROLES, type Role } from '../auth/roles';
 import { MATRIX, ROLE_LABELS, ROLE_RANK, type Capability } from '../auth/permissions';
 import { useAuth } from '../auth/useAuth';
 import { DEMO_USERS, roleForUser } from '../mock/users';
+import { FEATURES } from '../lib/features';
 import { uid } from '../lib/util';
 import { APPROVAL_RULES } from './rules.generated';
 import { ACTIONS, actionById, setDiscoveredSource, type ActionDef } from './actions';
@@ -397,6 +398,7 @@ export function defaultRule(actionId: string): Rule {
 }
 
 export function ruleFor(actionId: string): Rule {
+  if (!FEATURES.approvals) return defaultRule(actionId);
   const saved = usePolicy.getState().saved[actionId];
   if (!saved) return defaultRule(actionId);
   return {
@@ -445,6 +447,9 @@ setDiscoveredSource(() => usePolicy.getState().discovered);
 
 export function modeFor(role: Role | null, actionId: string): 'direct' | 'submit' | 'denied' {
   if (!role) return 'denied';
+  if (!FEATURES.approvals) {
+    return defaultRule(actionId).whoCanUse.includes(role) ? 'direct' : 'denied';
+  }
   const rule = ruleFor(actionId);
   if (!rule.whoCanUse.includes(role)) return 'denied';
   if (!rule.approval) return 'direct';

@@ -5,6 +5,7 @@ import { ROLE_LABELS, ROLE_RANK, type Role } from '../auth/permissions';
 import { DEMO_USERS, roleForUser } from '../mock/users';
 import { useAuth } from '../auth/useAuth';
 import { useApp, type ListKey } from '../store/app';
+import { FEATURES } from '../lib/features';
 import { useConsent } from '../store/consent';
 import type { Company } from '../mock/companies';
 import type { BusinessProcess } from '../mock/records';
@@ -393,21 +394,24 @@ export const useApprovals = create<ApprovalState>()(
 
 /** The most recent request for a record, if it was rejected and nothing newer was submitted since. */
 export function useLastRejection(target: string): ApprovalRequest | undefined {
-  return useApprovals((s) => {
+  const found = useApprovals((s) => {
     const latest = s.requests.find((r) => r.target === target);
     return latest?.status === 'Rejected' ? latest : undefined;
   });
+  return FEATURES.approvals ? found : undefined;
 }
 
 /** The pending request for a record, if any (e.g. "gap:GAP-002"). */
 export function usePendingFor(target: string): ApprovalRequest | undefined {
-  return useApprovals((s) => s.requests.find((r) => r.target === target && r.status === 'Pending'));
+  const found = useApprovals((s) => s.requests.find((r) => r.target === target && r.status === 'Pending'));
+  return FEATURES.approvals ? found : undefined;
 }
 
 /** Pending requests in this company that the signed-in role has to decide. */
 export function useAwaitingMe(companyId?: string): ApprovalRequest[] {
   const role = useAuth((s) => s.role);
   const requests = useApprovals((s) => s.requests);
+  if (!FEATURES.approvals) return [];
   return requests.filter((r) => canDecide(r, role) && (!companyId || r.companyId === companyId || r.submitterRole === 'user'));
 }
 

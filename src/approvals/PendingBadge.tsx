@@ -1,6 +1,7 @@
 import { Clock, Eye, XCircle } from 'lucide-react';
 import clsx from 'clsx';
 import { ROLE_LABELS } from '../auth/permissions';
+import { FEATURES } from '../lib/features';
 import { useAuth } from '../auth/useAuth';
 import { canDecide, currentApprover, useLastRejection, useReviewUi, usePendingFor } from './store';
 import { formatRuleText, ruleFor, usePolicy } from './policy';
@@ -9,6 +10,7 @@ import { submitterName } from './ReviewDrawer';
 export function PassBadge({ actionId, target }: { actionId: string; target?: string }) {
   const userId = useAuth((s) => s.userId);
   const passes = usePolicy((s) => s.passes);
+  if (!FEATURES.approvals) return null;
   const has = !!userId && passes.some((p) => !p.usedAt && p.actionId === actionId && p.userId === userId && (!target || !p.target || p.target === target));
   if (!has) return null;
   return (
@@ -29,6 +31,7 @@ export function PendingBadge({ target, className }: { target: string; className?
   const open = useReviewUi((s) => s.open);
   const saved = usePolicy((s) => s.saved);
   void saved;
+  if (!FEATURES.approvals) return null;
   if (!req && rejected) {
     const note = [...rejected.history].reverse().find((h) => h.action === 'Rejected')?.comment;
     return (

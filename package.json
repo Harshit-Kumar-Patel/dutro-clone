@@ -5,7 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:approvals": "vite --mode approvals",
+    "dev:selfserve": "vite --mode selfserve",
     "build": "tsc -b && vite build",
+    "build:approvals": "tsc -b && vite build --mode approvals",
+    "build:selfserve": "tsc -b && vite build --mode selfserve",
     "preview": "vite preview",
     "test": "vitest run"
   },

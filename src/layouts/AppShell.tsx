@@ -10,6 +10,7 @@ import { StudioInterceptor } from '../approvals/StudioInterceptor';
 import { Inspector } from '../approvals/Inspector';
 import { SubmissionModal } from '../approvals/SubmissionModal';
 import { useStudio } from '../approvals/studio';
+import { FEATURES } from '../lib/features';
 import { AccessRequestModal } from '../components/AccessRequestModal';
 import { AskDutro } from '../components/AskDutro';
 import { useApp, useCurrentUser } from '../store/app';
@@ -77,29 +78,33 @@ function Header() {
         <div className="truncate text-[10.5px] font-medium tracking-[0.12em] text-muted uppercase">{subtitle}</div>
       </div>
       <div className="flex shrink-0 items-center gap-2 xl:gap-3">
-        <Segmented
-          value={studioView}
-          onChange={setStudioView}
-          options={[
-            { key: 'edit', label: 'Editing' },
-            { key: 'live', label: 'End-user' },
-          ]}
-        />
-        <div className="flex items-center gap-1.5">
-          <span className="hidden text-[11px] text-muted xl:inline">View as</span>
-          <Select
-            aria-label="View as role"
-            value={role}
-            onChange={(e) => switchToRole(e.target.value as (typeof ROLES)[number])}
-            className="h-8 w-28 text-xs xl:w-36"
-          >
-            {ROLES.map((r) => (
-              <option key={r} value={r}>
-                {ROLE_LABELS[r]}
-              </option>
-            ))}
-          </Select>
-        </div>
+        {FEATURES.approvals && (
+          <>
+            <Segmented
+              value={studioView}
+              onChange={setStudioView}
+              options={[
+                { key: 'edit', label: 'Editing' },
+                { key: 'live', label: 'End-user' },
+              ]}
+            />
+            <div className="flex items-center gap-1.5">
+              <span className="hidden text-[11px] text-muted xl:inline">View as</span>
+              <Select
+                aria-label="View as role"
+                value={role}
+                onChange={(e) => switchToRole(e.target.value as (typeof ROLES)[number])}
+                className="h-8 w-28 text-xs xl:w-36"
+              >
+                {ROLES.map((r) => (
+                  <option key={r} value={r}>
+                    {ROLE_LABELS[r]}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </>
+        )}
         <span className="hidden rounded-sm border border-dashed border-line px-1.5 py-0.5 text-[10px] font-semibold tracking-wider text-muted uppercase xl:inline-block">{brand.prototypeLabel}</span>
         <HeaderButton onClick={toggleTheme} title="Toggle dark mode">
           {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
@@ -319,7 +324,7 @@ export function AppShell() {
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <Header />
-        {studioView === 'edit' && role && (
+        {FEATURES.approvals && studioView === 'edit' && role && (
           <div className="border-b border-amber-200 bg-amber-50 px-8 py-1.5 text-xs font-medium text-amber-800 dark:border-amber-900 dark:bg-amber-950/60 dark:text-amber-300">
             Editing view: buttons work as they would for {ROLE_LABELS[role]}. The right pane shows each button's approval rule.
           </div>
@@ -328,13 +333,13 @@ export function AppShell() {
           <main className={clsx('min-w-0 flex-1 overflow-y-auto', inCookie && 'bg-page')}>
             <Outlet context={{ cookieDomain } satisfies ShellContext} />
           </main>
-          <Inspector />
+          {FEATURES.approvals && <Inspector />}
         </div>
       </div>
       <AccessRequestModal />
-      <ReviewDrawer />
-      <SubmissionModal />
-      <StudioInterceptor />
+      {FEATURES.approvals && <ReviewDrawer />}
+      {FEATURES.approvals && <SubmissionModal />}
+      {FEATURES.approvals && <StudioInterceptor />}
     </div>
   );
 }

@@ -4,6 +4,9 @@ dist
 .DS_Store
 .env
 .env.*
+# Build-mode switches only (no secrets): see src/lib/features.ts
+!.env.approvals
+!.env.selfserve
 .vercel
 
 # Screenshots from the crawl of the original product; may show real data. Kept locally only.

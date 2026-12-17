@@ -45,6 +45,7 @@ import {
 import { AdminPanelPage, CaseLawsPage, ProjectsPage, PromptsPage, UsersPage } from './pages/admin/AdminPages';
 import { ApprovalMechanismsPage } from './pages/admin/ApprovalMechanisms';
 import { companyById } from './mock/companies';
+import { FEATURES } from './lib/features';
 
 function Soon({ title, subtitle }: { title: string; subtitle: string }) {
   usePage(title, subtitle);
@@ -90,7 +91,7 @@ export function App() {
   // Apply approval decisions to the evidence they cover (also catches decisions made before this was saved).
   const requests = useApprovals((s) => s.requests);
   useEffect(() => {
-    syncEvidenceDecisions();
+    if (FEATURES.approvals) syncEvidenceDecisions();
   }, [requests]);
   const uiScale = useApp((s) => s.uiScale);
   useEffect(() => {
@@ -117,7 +118,10 @@ export function App() {
           <Route path="/admin/users" element={<AdminOnly><UsersPage /></AdminOnly>} />
           <Route path="/admin/prompts" element={<AdminOnly><PromptsPage /></AdminOnly>} />
           <Route path="/admin/case-laws" element={<AdminOnly><CaseLawsPage /></AdminOnly>} />
-          <Route path="/admin/approvals" element={<ApprovalMechanismsPage />} />
+          <Route
+            path="/admin/approvals"
+            element={FEATURES.approvals ? <ApprovalMechanismsPage /> : <Home />}
+          />
         </Route>
 
         <Route path="/c/:companyId" element={<CompanyGuard><AppShell /></CompanyGuard>}>
@@ -158,7 +162,10 @@ export function App() {
             <Route path="activity" element={<ConsentActivityLogPage />} />
           </Route>
           <Route path="settings" element={<SettingsPage />} />
-          <Route path="approvals" element={<ApprovalsPage />} />
+          <Route
+            path="approvals"
+            element={FEATURES.approvals ? <ApprovalsPage /> : <Navigate to="../profile" replace />}
+          />
           <Route path="cookie">
             <Route index element={<Navigate to="dashboard" replace />} />
             <Route path="dashboard" element={<CookieDashboard />} />

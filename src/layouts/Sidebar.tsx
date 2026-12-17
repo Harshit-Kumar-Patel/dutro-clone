@@ -12,6 +12,7 @@ import { useApp, useCompany } from '../store/app';
 import { useCan } from '../auth/useAuth';
 import { useAwaitingMe } from '../approvals/store';
 import { useStudio } from '../approvals/studio';
+import { FEATURES } from '../lib/features';
 
 function Section({ label, children, collapsed }: { label: string; children: ReactNode; collapsed: boolean }) {
   const [open, setOpen] = useState(true);
@@ -157,16 +158,20 @@ export function Sidebar({ companyId }: { companyId: string }) {
         </Section>
 
         <Section label="Administration" collapsed={collapsed}>
-          <Item to="/admin/approvals" icon={<SlidersHorizontal size={ic} />} label="Approval Mechanisms" collapsed={collapsed} />
-          <NavLink to={`${c}/approvals`} title={collapsed ? 'Approvals' : undefined} className={({ isActive }) => itemCls(isActive, collapsed)}>
-            <ClipboardCheck size={ic} />
-            {!collapsed && <span className="flex-1 truncate">Approvals</span>}
-            {awaiting > 0 && (
-              <span aria-label={`${awaiting} awaiting your approval`} className="rounded-full bg-amber-500 px-1.5 text-[10px] leading-4 font-bold text-white">
-                {awaiting}
-              </span>
-            )}
-          </NavLink>
+          {FEATURES.approvals && (
+            <>
+              <Item to="/admin/approvals" icon={<SlidersHorizontal size={ic} />} label="Approval Mechanisms" collapsed={collapsed} />
+              <NavLink to={`${c}/approvals`} title={collapsed ? 'Approvals' : undefined} className={({ isActive }) => itemCls(isActive, collapsed)}>
+                <ClipboardCheck size={ic} />
+                {!collapsed && <span className="flex-1 truncate">Approvals</span>}
+                {awaiting > 0 && (
+                  <span aria-label={`${awaiting} awaiting your approval`} className="rounded-full bg-amber-500 px-1.5 text-[10px] leading-4 font-bold text-white">
+                    {awaiting}
+                  </span>
+                )}
+              </NavLink>
+            </>
+          )}
           {isAdmin ? (
             <>
               <Item to="/admin" end icon={<LayoutDashboard size={ic} />} label="Admin Panel" collapsed={collapsed} />

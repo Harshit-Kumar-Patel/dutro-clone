@@ -1,11 +1,12 @@
 import { ROLE_LABELS, approvalMode, type Role } from '../auth/permissions';
 import { useAuth } from '../auth/useAuth';
 import { showForbidden, toast, useToastStore } from '../toast/toast';
+import { FEATURES } from '../lib/features';
 import { useApp } from '../store/app';
 import { DEMO_USERS, roleForUser } from '../mock/users';
 import { useApprovals, type Actor, type SubmitInput } from './store';
 import { actionBySeedTask } from './actions';
-import { formatRuleText, modeFor, ruleFor, usePolicy } from './policy';
+import { defaultRule, formatRuleText, modeFor, ruleFor, usePolicy } from './policy';
 import { logActivity } from './activity';
 import { useSubmissionPrompt } from './SubmissionModal';
 
@@ -69,8 +70,28 @@ function finalizeSubmission(
 export function withApproval(input: SubmitInput, run: () => void, deniedLabel: string, onSubmitted?: () => void): boolean {
   const { role, userId } = useAuth.getState();
   const actionId = input.actionId ?? (input.taskId ? actionBySeedTask(input.taskId)?.id : undefined);
-  const mode = actionId ? modeFor(role, actionId) : input.taskId ? approvalMode(role, input.taskId) : 'denied';
   const activityKey = input.taskId ?? actionId ?? '';
+
+  if (!FEATURES.approvals) {
+    if (!role) {
+      showForbidden(deniedLabel);
+      return false;
+    }
+    const allowed = actionId
+      ? defaultRule(actionId).whoCanUse.includes(role)
+      : input.taskId
+        ? approvalMode(role, input.taskId) !== 'denied'
+        : true;
+    if (!allowed) {
+      showForbidden(deniedLabel);
+      return false;
+    }
+    run();
+    logActivity(activityKey, (n) => `${n}: ${input.title}`);
+    return true;
+  }
+
+  const mode = actionId ? modeFor(role, actionId) : input.taskId ? approvalMode(role, input.taskId) : 'denied';
 
   if (mode === 'direct') {
     run();
@@ -109,6 +130,7 @@ export function withApproval(input: SubmitInput, run: () => void, deniedLabel: s
 }
 
 export function resolveActionLabel(role: Role | null, actionId: string | undefined, label: string): string {
+  if (!FEATURES.approvals) return label;
   if (!role || !actionId) return label;
   const mode = modeFor(role, actionId);
   const rule = ruleFor(actionId);
