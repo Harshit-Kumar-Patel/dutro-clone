@@ -12,6 +12,7 @@ export type SsoOrg = (typeof SSO_ORGS)[number];
 import { DEMO_USERS, USERS, roleForUser, type User } from '../mock/users';
 import { uid } from '../lib/util';
 import { useApprovals } from '../approvals/store';
+import { useGuide } from '../selfserve/store';
 import { type FeedEntry,
   AI_MAPPINGS, BUSINESS_PROCESSES, EVIDENCE_FOLDERS, EVIDENCE_ITEMS, FINDINGS, GAPS, POLICIES, RISKS, VENDORS, seedActions,
   type AiMapping, type BusinessProcess, type Dfd, type EvidenceFolder, type EvidenceItem, type Finding, type Gap, type Policy,
@@ -288,6 +289,7 @@ export const useApp = create<AppState>()(
       resetDemo: () => {
         set({ ...initial, theme: get().theme, uiScale: get().uiScale });
         useApprovals.getState().reset();
+        useGuide.getState().reset();
         useAuth.getState().setOverrides([]);
         if (typeof localStorage !== 'undefined') Object.keys(localStorage).filter((k) => k.startsWith('dutro:')).forEach((k) => localStorage.removeItem(k));
       },

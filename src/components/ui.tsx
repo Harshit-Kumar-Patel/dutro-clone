@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLA
 import clsx from 'clsx';
 import { ChevronDown, Lock, Paperclip, Search, X } from 'lucide-react';
 import { initials } from '../lib/util';
+import { GuideNote } from '../selfserve/GuideNote';
 import { fileValue, fmtSize, loadFile, parseFileValue, pickFile, saveFile, type StoredFile } from '../lib/files';
 
 /* ---------- Buttons ---------- */
@@ -375,6 +376,8 @@ export interface FormField {
   multi?: boolean;
   /** Help text under the field. */
   hint?: string;
+  /** Decision note id shown under the field when Guide is on. */
+  guideId?: string;
   /** Uppercase heading shown above this field. */
   section?: string;
   /** Show this field only when the condition holds. */
@@ -587,6 +590,7 @@ export function FormModal({ open, title, description, fields, initial, submitLab
             <Input type={f.type} value={values[f.key] ?? ''} placeholder={f.placeholder} onChange={(e) => set(f.key, e.target.value)} />
           )}
           {f.hint && <span className="block text-[11px] text-muted">{f.hint}</span>}
+          {f.guideId && <GuideNote id={f.guideId} value={values[f.key]} />}
           {errors[f.key] && <span className="block text-[11px] text-danger">{errors[f.key]}</span>}
         </FieldWrap>
       ))}

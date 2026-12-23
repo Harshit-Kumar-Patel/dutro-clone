@@ -13,6 +13,8 @@ import { toast } from '../../toast/toast';
 import { useApp } from '../../store/app';
 import { usePersisted } from '../../lib/persisted';
 import { withApproval } from '../../approvals/run';
+import { GuideNote } from '../../selfserve/GuideNote';
+import { Term } from '../../selfserve/Term';
 import { PassBadge } from '../../approvals/PendingBadge';
 import { fingerprint } from '../../lib/fingerprint';
 import { categoryOf, type RopaRecord } from '../../mock/ropa';
@@ -440,7 +442,7 @@ export function LineagePage() {
         </div>
         <div className="rounded-sm border border-hair bg-soft/50 p-2.5">
           <div className="flex justify-between text-[11px] font-semibold text-head">
-            Approved coverage{' '}
+            <Term step="lineage" label="Approved coverage">Approved coverage</Term>{' '}
             <span>
               {count('approved')}/{processes.length} · {processes.length ? Math.round((count('approved') / processes.length) * 100) : 0}%
             </span>
@@ -527,6 +529,7 @@ export function LineagePage() {
           <Select value={right} onChange={(e) => setRight(e.target.value)}>
             {RIGHTS.map((r) => <option key={r}>{r}</option>)}
           </Select>
+          <GuideNote id="lineage.request" value={right} />
           <Input placeholder="Data fields, comma separated" value={fields} onChange={(e) => setFields(e.target.value)} />
           <Input placeholder="Data categories, comma separated" value={cats} onChange={(e) => setCats(e.target.value)} />
           <div className="flex gap-1.5">

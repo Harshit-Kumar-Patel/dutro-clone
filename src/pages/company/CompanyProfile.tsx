@@ -10,6 +10,7 @@ import { modeFor } from '../../approvals/policy';
 import { showForbidden } from '../../toast/toast';
 import { PendingBadge, PassBadge } from '../../approvals/PendingBadge';
 import { useAuth, useCan } from '../../auth/useAuth';
+import { Term } from '../../selfserve/Term';
 
 const useAuthRole = () => useAuth((s) => s.role);
 import { guard } from '../../auth/guard';
@@ -33,9 +34,9 @@ const EDIT_DETAIL_FIELDS: FormField[] = [
   { key: 'parentEntity', label: 'Parent Entity', required: true, placeholder: 'Parent entity name' },
   { key: 'employeeCount', label: 'Employee Count', options: EMPLOYEE_COUNTS },
   { key: 'businessModel', label: 'Business Model', options: BUSINESS_MODELS.filter((b) => !b.startsWith('Other')), multi: true, creatable: true, required: true, placeholder: 'Add another business model…' },
-  { key: 'specialCategoryData', label: 'Special Category Data', options: SPECIAL_CATEGORY_DATA, multi: true, creatable: true, placeholder: 'Add another…' },
+  { key: 'specialCategoryData', label: 'Special Category Data', options: SPECIAL_CATEGORY_DATA, multi: true, creatable: true, placeholder: 'Add another…', guideId: 'company.special' },
   { key: 'industry', label: 'Industry', options: INDUSTRIES, multi: true, creatable: true, required: true, placeholder: 'Add another industry…' },
-  { key: 'jurisdiction', label: 'Operating Jurisdiction', options: JURISDICTION_OPTIONS, multi: true, required: true, placeholder: 'Type to filter countries…' },
+  { key: 'jurisdiction', label: 'Operating Jurisdiction', options: JURISDICTION_OPTIONS, multi: true, required: true, placeholder: 'Type to filter countries…', guideId: 'company.jurisdiction' },
   { key: 'website', label: 'Website URL', placeholder: 'https://example.com' },
 ];
 
@@ -111,9 +112,18 @@ function Overview({ companyId }: { companyId: string }) {
         </Button>
       </div>
       <div className="divide-y divide-hair border-t border-hair">
-        {DETAIL_FIELDS.map((f) => (
+        {DETAIL_FIELDS.map((f) => {
+          const termLabel =
+            f.key === 'businessModel'
+              ? 'Business Model'
+              : f.key === 'specialCategoryData'
+                ? 'Special Category Data'
+                : f.key === 'jurisdiction'
+                  ? 'Operating Jurisdiction'
+                  : null;
+          return (
           <div key={f.key} className="grid grid-cols-[170px_1fr_auto] items-center py-3.5 text-xs">
-            <span className="text-muted">{f.label}</span>
+            <span className="text-muted">{termLabel ? <Term step="details" label={termLabel}>{f.label}</Term> : f.label}</span>
             {f.key === 'website' ? (
               <a data-action="company.profile.website.open" href={company.details.website} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
                 {company.details.website}
@@ -154,7 +164,8 @@ function Overview({ companyId }: { companyId: string }) {
                 </span>
               ))}
           </div>
-        ))}
+          );
+        })}
       </div>
       <FormModal
         open={editing}
@@ -195,10 +206,10 @@ function Overview({ companyId }: { companyId: string }) {
 const isUS = (v: Record<string, string>) => /United States|\(US\)/.test(v.jurisdictions ?? '');
 const ENTITY_FIELDS = (mode: 'add' | 'edit'): FormField[] => [
   { key: 'name', label: 'Entity Name', required: true, placeholder: mode === 'add' ? 'e.g. EdTech India' : 'Entity name' },
-  { key: 'type', label: 'Entity Type', options: ['Parent Entity', 'Subsidiary'], required: true, placeholder: 'Select type…' },
+  { key: 'type', label: 'Entity Type', options: ['Parent Entity', 'Subsidiary'], required: true, placeholder: 'Select type…', guideId: 'entity.type' },
   { key: 'jurisdictions', label: 'Applicable Jurisdictions', options: JURISDICTION_OPTIONS, multi: true, required: true, placeholder: 'Type to search jurisdiction…', morePlaceholder: 'Add another jurisdiction…' },
   { key: 'usStates', label: 'US States', options: US_STATES, multi: true, placeholder: 'Select states…', morePlaceholder: 'Add another state…', showIf: isUS },
-  { key: 'regulations', label: 'Data Protection Regulations', options: DATA_PROTECTION_REGULATIONS, multi: true, creatable: true, placeholder: 'Add applicable jurisdictions for suggestions…', morePlaceholder: 'Type a regulation and press Enter…' },
+  { key: 'regulations', label: 'Data Protection Regulations', options: DATA_PROTECTION_REGULATIONS, multi: true, creatable: true, placeholder: 'Add applicable jurisdictions for suggestions…', morePlaceholder: 'Type a regulation and press Enter…', guideId: 'entity.regulations' },
   { key: 'sectoral', label: 'Sectoral Data Protection Regulations', options: SECTORAL_REGULATIONS, multi: true, creatable: true, placeholder: 'Add jurisdictions & industry for suggestions…', morePlaceholder: 'Type a regulation and press Enter…' },
   { key: 'standards', label: 'Applicable Standards', options: STANDARDS, multi: true, creatable: true, placeholder: 'Add jurisdictions & special category for suggestions…', morePlaceholder: 'Type a standard and press Enter…' },
   { key: 'owner', label: 'Entity Owner Name', placeholder: "Enter entity owner's name", hint: 'For reference only. Actual users are assigned from Administration › Users.' },
@@ -243,7 +254,7 @@ function LegalEntities() {
           <Plus size={13} /> Add Entity
         </Button>
       </div>
-      <Table head={['Entity name', 'Applicable jurisdictions', 'Total regulations & standards', 'Actions']}>
+      <Table head={['Entity name', <Term key="jur" step="entities" label="Applicable jurisdictions">Applicable jurisdictions</Term>, 'Total regulations & standards', 'Actions']}>
         {!canView ? (
           <tr data-testid="legal-entities-forbidden">
             <td colSpan={4} className="py-6! text-center text-[13px] font-semibold text-danger">
@@ -468,9 +479,9 @@ function LegalEntities() {
 /* ---------------- Departments ---------------- */
 const DEPT_FIELDS = (entities: string[]): FormField[] => [
   { key: 'name', label: 'Department Name', required: true, placeholder: 'e.g. Engineering', section: 'Department details' },
-  { key: 'type', label: 'Department Type', options: DEPARTMENT_TYPES, required: false, placeholder: '— select type —', hint: "The department type selected here is used to populate this department's privacy questionnaire in Data Discovery." },
-  { key: 'structure', label: 'Department Structure', options: ['Centralised', 'Decentralised'], segmented: true },
-  { key: 'priority', label: 'Priority', options: ['High', 'Medium', 'Low'], segmented: true, required: true },
+  { key: 'type', label: 'Department Type', options: DEPARTMENT_TYPES, required: false, placeholder: '— select type —', hint: "The department type selected here is used to populate this department's privacy questionnaire in Data Discovery.", guideId: 'department.type' },
+  { key: 'structure', label: 'Department Structure', options: ['Centralised', 'Decentralised'], segmented: true, guideId: 'department.structure' },
+  { key: 'priority', label: 'Priority', options: ['High', 'Medium', 'Low'], segmented: true, required: true, guideId: 'department.priority' },
   { key: 'legalEntities', label: 'Entity Mapping', options: entities, multi: true, placeholder: 'Select entities', showIf: (v) => v.structure === 'Decentralised' },
   { key: 'owner', label: 'Department Owner', placeholder: "Enter department owner's name", hint: 'This field is intended for stakeholder mapping purposes only. User assignment is managed exclusively through Administration › Users.' },
 ];
@@ -585,7 +596,7 @@ function Departments() {
           <Plus size={13} /> Add Department
         </Button>
       </div>
-      <Table head={['Department', 'Department structure', 'Legal entities', 'Owner', 'Priority', 'Actions']}>
+      <Table head={['Department', 'Department structure', 'Legal entities', <Term key="owner" step="departments" label="Owner">Owner</Term>, 'Priority', 'Actions']}>
         {shown.map((d) => (
           <tr key={d.id}>
             <td className="font-medium text-head">

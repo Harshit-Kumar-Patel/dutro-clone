@@ -12,6 +12,10 @@ import { PendingBadge, PassBadge } from '../../approvals/PendingBadge';
 import { usePendingAdds } from '../../approvals/hooks';
 import { usePage } from '../../store/ui';
 import { toast } from '../../toast/toast';
+import { FEATURES } from '../../lib/features';
+import { CONTROL_STATUS_NOTES } from '../../selfserve/content';
+import { GuideNote } from '../../selfserve/GuideNote';
+import { guideForUser, useGuide } from '../../selfserve/store';
 import { CATEGORIES, CONTROL_STATUSES, FRAMEWORKS, byRef, categoryNo, lawLabel, statusBar, statusColor, type Control, type ControlStatus } from '../../mock/controls';
 import { currentDepartments, deptById } from '../../mock/companies';
 import { exportControls } from '../../lib/exports';
@@ -143,6 +147,15 @@ function DeptPicker({ value, onChange }: { value: string[]; onChange: (v: string
   );
 }
 
+function StatusExplanation({ status }: { status: ControlStatus }) {
+  const userId = useAuth((s) => s.userId);
+  const byUser = useGuide((s) => s.byUser);
+  if (!guideForUser(byUser, userId).on) return null;
+  const note = CONTROL_STATUS_NOTES[status];
+  if (!note) return null;
+  return <span className="pl-4 text-[11px] font-normal text-muted">{note}</span>;
+}
+
 function ControlEditDrawer({ control, onClose }: { control: Control | null; onClose: () => void }) {
   const role = useAuth((st) => st.role);
   const [d, setD] = useState<Pick<Control, 'title' | 'status' | 'departments' | 'laws'> | null>(null);
@@ -196,14 +209,18 @@ function ControlEditDrawer({ control, onClose }: { control: Control | null; onCl
           <Section label="Current status">
             <div className="grid gap-1.5">
               {CONTROL_STATUSES.map((s) => (
-                <button key={s} data-action="company.framework.control.setStatus" onClick={() => setD({ ...d, status: s })} className={clsx('flex items-center gap-2 rounded-sm border px-3 py-2 text-left text-xs', d.status === s ? 'border-primary bg-primary-soft font-semibold text-head' : 'border-line text-head hover:bg-soft')}>
-                  <span className={clsx('size-2 rounded-full', statusBar[s])} /> {s}
+                <button key={s} data-action="company.framework.control.setStatus" onClick={() => setD({ ...d, status: s })} className={clsx('flex flex-col items-start gap-0.5 rounded-sm border px-3 py-2 text-left text-xs', d.status === s ? 'border-primary bg-primary-soft font-semibold text-head' : 'border-line text-head hover:bg-soft')}>
+                  <span className="flex items-center gap-2">
+                    <span className={clsx('size-2 rounded-full', statusBar[s])} /> {s}
+                  </span>
+                  {FEATURES.selfServe && <StatusExplanation status={s} />}
                 </button>
               ))}
             </div>
           </Section>
           <Section label="Mapped departments">
             <DeptPicker value={d.departments} onChange={(v) => setD({ ...d, departments: v })} />
+            <GuideNote id="control.departments" />
           </Section>
           <Section label="Mapped regulations">
             <LawPicker value={d.laws} onChange={(v) => setD({ ...d, laws: v })} />
@@ -436,6 +453,7 @@ export function FrameworkPage() {
         <PassBadge actionId="company.framework.controls.exportCsv" target="framework:export" />
         {toggling && <span className="text-[11px] text-muted">Tick or untick controls to mark them in or out of scope.</span>}
       </div>
+      {toggling && <GuideNote id="control.scope" />}
 
       <PendingBadge target="framework:wipe" className="mb-2" />
       {pendingControls.length > 0 && <Banner tone="amber" className="mb-3">{pendingControls.length} new control{pendingControls.length === 1 ? ' is' : 's are'} waiting for approval and will appear here once approved.</Banner>}

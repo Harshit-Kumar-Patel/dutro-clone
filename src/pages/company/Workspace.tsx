@@ -13,6 +13,7 @@ import { modeFor } from '../../approvals/policy';
 import { showForbidden } from '../../toast/toast';
 import { PendingBadge, PassBadge } from '../../approvals/PendingBadge';
 import { usePendingAdds } from '../../approvals/hooks';
+import { GuideNote } from '../../selfserve/GuideNote';
 import { CHANNELS, type Channel, type Message } from '../../mock/workspace';
 import { uid } from '../../lib/util';
 import { toast } from '../../toast/toast';
@@ -425,11 +426,14 @@ export function WorkspacePage() {
             </div>
           )}
           {attachment && (
-            <div className="mb-2 inline-flex items-center gap-2 rounded-sm bg-soft px-2 py-1 text-[11px] text-head">
-              <Paperclip size={12} /> {attachment.name}
-              <button data-action="company.workspace.attachment.clear" onClick={() => setAttachment(undefined)} className="text-muted">
-                ×
-              </button>
+            <div className="mb-2 space-y-1">
+              <div className="inline-flex items-center gap-2 rounded-sm bg-soft px-2 py-1 text-[11px] text-head">
+                <Paperclip size={12} /> {attachment.name}
+                <button data-action="company.workspace.attachment.clear" onClick={() => setAttachment(undefined)} className="text-muted">
+                  ×
+                </button>
+              </div>
+              <GuideNote id="workspace.attachment" />
             </div>
           )}
           <div className="flex items-end gap-2 rounded-sm border-[1.5px] border-line bg-card p-2 focus-within:border-primary">
